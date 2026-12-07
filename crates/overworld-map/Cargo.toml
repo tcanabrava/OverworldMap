@@ -1,5 +1,0 @@
-[package]
-name = "overworld-map"
-description = "Host-independent route geometry and travel for 3D overworld maps"
-version = "0.1.0"
-edition = "2024"

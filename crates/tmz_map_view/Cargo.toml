@@ -1,0 +1,15 @@
+[package]
+name = "tmz_map_view"
+description = "Game-agnostic 3D city map for Bevy: markers, labels, terrain and camera, drawn from what the host describes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ab_glyph = "0.2.32"
+tmz_map.workspace = true
+tmz_terrain = { workspace = true, features = ["fast-decode"] }
+serde.workspace = true
+bevy.workspace = true

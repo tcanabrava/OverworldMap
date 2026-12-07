@@ -3077,36 +3077,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ht_map"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ht_map_view"
-version = "0.1.0"
-dependencies = [
- "ab_glyph",
- "bevy",
- "ht_terrain",
- "overworld-map",
- "serde",
-]
-
-[[package]]
-name = "ht_terrain"
-version = "0.1.0"
-dependencies = [
- "earcut",
- "flate2",
- "ht_map",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4335,10 +4305,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "overworld-map"
-version = "0.1.0"
-
-[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4450,9 +4416,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -5234,6 +5200,36 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "tmz_map"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tmz_map_view"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "bevy",
+ "serde",
+ "tmz_map",
+ "tmz_terrain",
+]
+
+[[package]]
+name = "tmz_terrain"
+version = "0.1.0"
+dependencies = [
+ "earcut",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tmz_map",
+]
 
 [[package]]
 name = "tokio"
