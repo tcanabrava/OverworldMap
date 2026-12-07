@@ -224,7 +224,7 @@ pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>) {
             let i = y * width + x;
             let lot = lots[i];
             let p = to_map(x as f32 + 0.5, y as f32 + 0.5);
-            let (cell, part) = ctx.classify(p, roads[i], lot, &plans[&(lot.bx, lot.by)]);
+            let (cell, part) = ctx.classify(p, roads[i], lot, &plans);
             if let Some(part) = part {
                 let next = keys.len() as u32;
                 owners[i] = *keys.entry((lot.bx, lot.by, part)).or_insert(next);
@@ -328,6 +328,9 @@ struct Plan {
     /// Whose buildings fill it.
     style: Style,
     intensity: f32,
+    /// How far out in the country, 0 (by the town) to 1 (far from any
+    /// place): fields grow and turn to pasture with it.
+    remote: f32,
 }
 
 /// What the graph nodes around a point contribute.
@@ -443,7 +446,7 @@ impl Ctx {
         if let Some(special) = block.special
             && density > 0.15
         {
-            return Plan { built: true, grid: special, style: special, intensity: 1.0 };
+            return Plan { built: true, grid: special, style: special, intensity: 1.0, remote: 0.0 };
         }
         let style = block.pick(hash01(seed ^ 41, bx, by));
         // A block borrowed from a neighbouring district is only as
@@ -454,7 +457,13 @@ impl Ctx {
             grid: block.grid,
             style,
             intensity: smoothstep(0.2, 0.9, own),
+            remote: smoothstep(60.0, 520.0, self.town_distance(centre)),
         }
+    }
+
+    /// Distance to the nearest place.
+    fn town_distance(&self, p: P) -> f32 {
+        self.nodes.iter().map(|n| dist2(p, n.pos)).fold(f32::MAX, f32::min).sqrt()
     }
 
     /// Density with a little noise, so the city edge isn't a perfect circle.
@@ -474,8 +483,9 @@ impl Ctx {
     }
 
     /// The texel's cell and, for roofs, which building of the block it is.
-    fn classify(&self, p: P, road: u8, lot: Lot, plan: &Plan) -> (Cell, Option<u8>) {
+    fn classify(&self, p: P, road: u8, lot: Lot, plans: &HashMap<(i64, i64), Plan>) -> (Cell, Option<u8>) {
         let seed = self.seed;
+        let plan = &plans[&(lot.bx, lot.by)];
         let (x, y) = (lot.x, lot.y);
         let river = self.river_distance(p);
         if river < 7.0 {
@@ -501,31 +511,92 @@ impl Ctx {
         if river < 95.0 && fbm(seed ^ 5, p[0], p[1], 60.0) < 0.78 {
             return (Cell::Forest(tree_variation(seed, x, y, 1.0)), None);
         }
-        (self.countryside(x, y, p), None)
+        (self.countryside(lot, p, plans), None)
     }
 
-    fn countryside(&self, x: i64, y: i64, p: P) -> Cell {
+    /// Farmland. Fields are parcels of the street grid's coordinates, so
+    /// they line up with the roads and rivers nearby, split recursively
+    /// along their long side (as in Vanegas et al. 2012) until they are
+    /// small enough: small market gardens by the town, large fields and
+    /// pasture far out (von Thünen's rings). Hedgerows with the odd tree
+    /// run along field edges, and woods take whole fields.
+    fn countryside(&self, lot: Lot, p: P, plans: &HashMap<(i64, i64), Plan>) -> Cell {
         let seed = self.seed;
-        let forest = fbm(seed ^ 7, p[0], p[1], 260.0) + Self::in_area(&self.forests, p) * 0.7;
-        if forest > 0.62 {
+        let (x, y) = (lot.x, lot.y);
+        let wild = fbm(seed ^ 7, p[0], p[1], 260.0) + Self::in_area(&self.forests, p) * 0.7;
+        if wild > 0.66 {
             return Cell::Forest(tree_variation(seed, x, y, 1.0));
         }
-        // Patchwork of fields with hedges, slightly wobbly.
-        let wobble = (value(seed ^ 3, p[0], p[1], 90.0) * 6.0) as i64;
-        let (fw, fh) = (34, 22);
-        let (fx, fy) = ((x + wobble).div_euclid(fw), (y + wobble / 2).div_euclid(fh));
-        let (lx, ly) = ((x + wobble).rem_euclid(fw), (y + wobble / 2).rem_euclid(fh));
-        let field = hash(seed ^ 13, fx, fy);
-        if (lx == 0 || ly == 0) && !field.is_multiple_of(3) {
-            return Cell::Hedge;
+        let u = lot.bx as f32 + (lot.lx as f32 + 0.5) / lot.w as f32;
+        let v = lot.by as f32 + (lot.ly as f32 + 0.5) / lot.h as f32;
+        let remote_at = |c: [f32; 2]| plans.get(&(c[0].floor() as i64, c[1].floor() as i64)).map_or(1.0, |plan| plan.remote);
+        let field = parcel(seed, u, v, remote_at);
+        let roll = |salt: i64| hash01(field.id, salt, 0);
+        let [u0, v0, u1, v1] = field.rect;
+        // Hedge texels, along each field's top and left edges (each edge
+        // belongs to one field).
+        let (du, dv) = ((u - u0) * lot.w as f32, (v - v0) * lot.h as f32);
+        let hedged = roll(1) < 0.8 - 0.35 * field.remote;
+        if hedged && (du < 1.0 || dv < 1.0) {
+            return if hash01(seed ^ 53, x, y) < 0.12 { Cell::Forest(tree_variation(seed, x, y, 1.0)) } else { Cell::Hedge };
         }
-        let crop = (field % 6) as u8;
-        if crop >= 4 {
+        // Woods fill whole fields more often out in the country, and spill
+        // into fields where the wild noise is high.
+        if roll(2) < 0.04 + 0.12 * field.remote || wild > 0.6 + 0.04 * roll(3) {
+            return Cell::Forest(tree_variation(seed, x, y, 1.0));
+        }
+        let pasture = match field.remote {
+            r if r < 0.25 => 0.25,
+            r if r < 0.6 => 0.35,
+            _ => 0.55,
+        };
+        if roll(4) < pasture {
             return Cell::Meadow((hash(seed, x, y) % 3) as u8);
         }
-        let stripe = if field & 64 == 0 { x % 3 == 0 } else { y % 3 == 0 };
-        Cell::Field { crop, stripe }
+        let crop = (roll(5) * 4.0) as u8 % 4;
+        // Furrows run along the field; market gardens are finer.
+        let along_u = (u1 - u0) * lot.w as f32 >= (v1 - v0) * lot.h as f32;
+        let across = if along_u { dv } else { du } as i64;
+        let spacing = if field.remote < 0.25 { 2 } else { 3 };
+        Cell::Field { crop, stripe: across % spacing == 0 }
     }
+}
+
+/// A field: its own hash and its extent in street-grid coordinates.
+struct Parcel {
+    id: u64,
+    rect: [f32; 4],
+    remote: f32,
+}
+
+/// The field containing grid point (`u`, `v`): squares of 8 x 8 blocks,
+/// halved along their long side at a random point until no longer than the
+/// size wanted at their centre.
+fn parcel(seed: u64, u: f32, v: f32, remote: impl Fn([f32; 2]) -> f32) -> Parcel {
+    const SQUARE: f32 = 8.0;
+    let (sx, sy) = ((u / SQUARE).floor(), (v / SQUARE).floor());
+    let mut rect = [sx * SQUARE, sy * SQUARE, (sx + 1.0) * SQUARE, (sy + 1.0) * SQUARE];
+    let mut id = hash(seed ^ 0xF1E1D, sx as i64, sy as i64);
+    let mut far = 1.0;
+    for _ in 0..10 {
+        far = remote([(rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5]);
+        // Blocks are about 33 map units: fields from ~50 to ~200 units.
+        let wanted = 1.5 + 4.5 * far;
+        let (wu, wv) = (rect[2] - rect[0], rect[3] - rect[1]);
+        if wu.max(wv) <= wanted {
+            break;
+        }
+        let t = 0.3 + 0.4 * hash01(id, 1, 0);
+        let side = if wu >= wv {
+            let cut = rect[0] + wu * t;
+            if u < cut { rect[2] = cut; 0 } else { rect[0] = cut; 1 }
+        } else {
+            let cut = rect[1] + wv * t;
+            if v < cut { rect[3] = cut; 0 } else { rect[1] = cut; 1 }
+        };
+        id = hash(id, side, 7);
+    }
+    Parcel { id, rect, remote: far }
 }
 
 /// Tree texture: 0 shadow, 1-2 leaves, 3 highlight. `density` < 1 leaves
