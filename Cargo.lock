@@ -5216,6 +5216,7 @@ dependencies = [
  "ab_glyph",
  "bevy",
  "serde",
+ "serde_json",
  "tmz_map",
  "tmz_terrain",
 ]

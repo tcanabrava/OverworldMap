@@ -40,3 +40,11 @@ jobs:
 
       - name: Unit tests
         run: cargo test --release --workspace --lib --locked
+
+      - name: Doc tests
+        run: cargo test --release --workspace --doc --locked
+
+      - name: Docs
+        run: cargo doc --no-deps --workspace --locked
+        env:
+          RUSTDOCFLAGS: -D warnings

@@ -1,21 +1,119 @@
 # Overworld map
 
-Shared 3D maps for HostileTakeover and Konqui. The host chooses destinations,
-routes, travel rules and arrival behavior. Both games currently resolve these
-packages from an `OverworldMap` checkout beside their own checkout.
+3D city maps for board-style and travel games in Rust. Describe a city as a
+graph of places and streets. The crates grow terrain, roads and buildings
+around it, and [Bevy](https://bevyengine.org) draws the result with markers,
+labels, fog of war and pieces that walk the streets.
 
-- `tmz_map` describes and queries a graph of destinations and routes, and
-  samples routes and advances journeys (`tmz_map::route`, `tmz_map::camera`).
-- `tmz_terrain` generates terrain and bakes city geometry from offline input.
-- `tmz_map_view` renders baked maps and provides Bevy camera, marker and travel systems.
+![A procedurally generated city with markers, labels and a highlighted route](docs/images/city-day.jpg)
 
-Run release tests with `cargo test --release --workspace --lib -j 2`. To run
-the real-city regression tests, set `OVERWORLD_CITY_FIXTURES` to a
+| Crate | | What it does |
+|---|---|---|
+| [`tmz_map`](crates/tmz_map) | no Bevy | City graph: places, streets, districts, rivers. Movement queries, route sampling and journeys. |
+| [`tmz_terrain`](crates/tmz_terrain) | no Bevy | Procedural terrain, roads, buildings and forests from the graph, baked into one compact asset. |
+| [`tmz_map_view`](crates/tmz_map_view) | Bevy 0.20 | Draws a baked city: camera, lighting, seasons, markers, labels, fog, route highlights, travel. |
+
+Your game keeps the rules. It decides where the player is, what a click
+means, and where to travel. The view draws what you describe.
+
+## Try it
+
+```sh
+cargo run --release -p tmz_map_view --example riverside
+cargo run --release -p tmz_map_view --example riverside -- --season winter --night
+```
+
+Drag or use WASD to move, use the wheel to zoom, and click a marked place to
+walk there. The sample city is
+[`riverside.json`](crates/tmz_map_view/examples/riverside.json).
+
+## Quick start
+
+```toml
+[dependencies]
+tmz_map = "0.1"
+tmz_terrain = "0.1"
+tmz_map_view = "0.1"
+```
+
+```rust
+use bevy::prelude::*;
+use tmz_map::{City, Map};
+use tmz_map_view::{CameraControl, CitySource, CityView, MapViewPlugin, MapViewSystems};
+use tmz_terrain::{Season, baked::bake_city};
+
+fn main() {
+    App::new()
+        .add_plugins((DefaultPlugins, MapViewPlugin))
+        .add_systems(Startup, load)
+        .add_systems(Update, frame
+            .after(MapViewSystems::LoadCity)
+            .before(MapViewSystems::DriveCamera))
+        .run();
+}
+
+fn load(mut city: ResMut<CityView>) {
+    let json = std::fs::read_to_string("city.json").unwrap();
+    let map = Map::from(serde_json::from_str::<City>(&json).unwrap());
+    city.source = Some(CitySource {
+        key: map.id.clone(),
+        bytes: bake_city(&map).into(),   // bake in build.rs for real games
+        season: Season::Summer,
+    });
+}
+
+fn frame(city: Res<CityView>, mut camera: ResMut<CameraControl>) {
+    if let Some(bounds) = city.bounds && camera.bounds != Some(bounds) {
+        camera.bounds = Some(bounds);
+        camera.focus = (bounds.min + bounds.max) * 0.5;
+        camera.ground_height = city.navigation_height;
+        camera.focus_height = city.navigation_height;
+    }
+}
+```
+
+The **[user guide](docs/guide.md)** covers the city format, baking, markers,
+clicks, routes, travel, fog, lighting and performance.
+
+## Gallery
+
+| Night | Winter |
+|---|---|
+| ![Night, with lit windows](docs/images/city-night.jpg) | ![Winter](docs/images/city-winter.jpg) |
+
+The whole sample city from above:
+
+![The sample city from above](docs/images/overview.jpg)
+
+The same terrain as 2D maps, one per season (`tmz_terrain` without Bevy):
+
+![Summer, autumn, winter and spring](docs/images/terrain-seasons.jpg)
+
+## Development
+
+```sh
+cargo test --release --workspace --lib
+```
+
+To run the real-city regression tests, set `OVERWORLD_CITY_FIXTURES` to a
 HostileTakeover checkout and pass `-- --include-ignored` for `tmz_terrain`.
 
-Licensed under MIT (see `LICENSE`). The bundled marker font has its own
-license in `crates/tmz_map_view/assets`.
+On Linux, Bevy needs `libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`.
 
 Publish in dependency order: `tmz_map`, then `tmz_terrain`, then
-`tmz_map_view`. Each internal dependency already declares the version used
-when Cargo replaces the local path on packaging.
+`tmz_map_view`.
+
+To regenerate the pictures in `docs/images`:
+
+```sh
+cargo run --release -p tmz_map_view --example riverside -- --screenshot city-day.png
+cargo run --release -p tmz_map_view --example riverside -- --season autumn --night --screenshot city-night.png
+cargo run --release -p tmz_map_view --example riverside -- --season winter --screenshot city-winter.png
+cargo run --release -p tmz_map_view --example riverside -- --overview --screenshot overview.png
+cargo run --release -p tmz_terrain --example preview -- crates/tmz_map_view/examples/riverside.json .
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The bundled DejaVu Sans font in
+`crates/tmz_map_view/assets` has its own license.

@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+readme = "README.md"
+keywords = ["bevy", "map", "gamedev", "city", "3d"]
+categories = ["game-development", "rendering"]
 
 [dependencies]
 ab_glyph = "0.2.32"
@@ -13,3 +16,6 @@ tmz_map.workspace = true
 tmz_terrain = { workspace = true, features = ["fast-decode"] }
 serde.workspace = true
 bevy.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

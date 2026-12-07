@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+readme = "README.md"
+keywords = ["terrain", "procedural", "gamedev", "city", "map"]
+categories = ["game-development", "graphics"]
 
 [features]
 # The interactive renderer opts in. Build scripts keep the default encoder.

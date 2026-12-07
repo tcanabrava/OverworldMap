@@ -1,4 +1,22 @@
 //! Route following for 3D maps. The host chooses routes, timing and arrival behavior.
+//!
+//! ```
+//! use std::time::Duration;
+//! use tmz_map::route::{Journey, Route};
+//!
+//! let route = Route::new(vec![[0., 0., 0.], [100., 0., 0.], [100., 50., 0.]]).unwrap();
+//! assert_eq!(route.length(), 150.0);
+//! assert_eq!(route.sample(0.5), [75., 0., 0.]); // by distance, not by vertex
+//!
+//! let mut journey = Journey::new(route, "market", Duration::from_secs(3));
+//! let mut arrived = None;
+//! while arrived.is_none() {
+//!     arrived = journey.advance(Duration::from_millis(16));
+//!     let [_x, _y, _z] = journey.position(); // draw the piece here
+//! }
+//! assert_eq!(arrived, Some("market"));
+//! assert_eq!(journey.position(), [100., 50., 0.]);
+//! ```
 
 pub type Point = [f32; 3];
 

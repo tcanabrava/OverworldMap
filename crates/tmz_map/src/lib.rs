@@ -289,6 +289,7 @@ impl From<City> for Map {
 }
 
 impl Map {
+    /// The node with this ID.
     pub fn node(&self, id: &str) -> Option<&MapNode> {
         self.index.get(id).map(|i| &self.nodes[*i])
     }
@@ -348,11 +349,12 @@ impl Map {
             .collect();
     }
 
+    /// Nodes one edge away from `id`.
     pub fn neighbours(&self, id: &str) -> &[String] {
         self.adjacency.get(id).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// Shortest number of steps from `from` to every reachable node.
+    /// The baked transit journey from `from` to `to`, if the city has one.
     pub fn transit_journey(&self, from: &str, to: &str) -> Option<&TransitJourney> {
         self.navigation
             .as_ref()?
@@ -362,12 +364,14 @@ impl Map {
             .iter()
             .find(|j| j.a == from && j.b == to)
     }
+    /// Whether the navigation data includes any transit journeys.
     pub fn has_transit(&self) -> bool {
         self.navigation
             .as_ref()
             .and_then(|n| n.transit.as_ref())
             .is_some_and(|t| !t.journeys.is_empty())
     }
+    /// Walking distance in metres, from the optional navigation data.
     pub fn distance_metres(&self, from: &str, to: &str) -> Option<u32> {
         self.navigation
             .as_ref()?
@@ -376,6 +380,8 @@ impl Map {
             .get(to)
             .copied()
     }
+    /// The word for `count` units of [`Map::distances`]: movement points
+    /// with navigation data, stops without.
     pub fn movement_unit(&self, count: u32) -> &'static str {
         match (self.navigation.is_some(), count == 1) {
             (true, true) => "movement point",
@@ -384,6 +390,8 @@ impl Map {
             (false, false) => "stops",
         }
     }
+    /// Movement cost from `from` to every reachable node: movement points
+    /// from the navigation data if present, otherwise [`Map::hops`].
     pub fn distances(&self, from: &str) -> BTreeMap<String, u32> {
         if let Some(nav) = &self.navigation {
             return nav

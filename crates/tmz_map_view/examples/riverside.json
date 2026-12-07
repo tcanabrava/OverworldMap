@@ -1,0 +1,1121 @@
+{
+ "id": "riverside",
+ "name": "Riverside",
+ "districts": [
+  {
+   "id": "old_town",
+   "name": "Old Town",
+   "pos": [
+    760,
+    660
+   ],
+   "style": "old_town"
+  },
+  {
+   "id": "towers",
+   "name": "Financial District",
+   "pos": [
+    1300,
+    600
+   ],
+   "style": "towers"
+  },
+  {
+   "id": "uptown",
+   "name": "Uptown",
+   "pos": [
+    760,
+    1080
+   ],
+   "style": "urban"
+  },
+  {
+   "id": "west_end",
+   "name": "West End",
+   "pos": [
+    260,
+    700
+   ],
+   "style": "suburb"
+  },
+  {
+   "id": "millbrook",
+   "name": "Millbrook",
+   "pos": [
+    120,
+    100
+   ],
+   "style": "village"
+  }
+ ],
+ "rivers": [
+  {
+   "name": "Silver River",
+   "points": [
+    [
+     1150,
+     -150
+    ],
+    [
+     1080,
+     250
+    ],
+    [
+     1060,
+     520
+    ],
+    [
+     1090,
+     820
+    ],
+    [
+     1020,
+     1000
+    ],
+    [
+     1120,
+     1350
+    ]
+   ]
+  }
+ ],
+ "areas": [
+  {
+   "kind": "forest",
+   "pos": [
+    350,
+    1250
+   ],
+   "radius": 300
+  },
+  {
+   "kind": "forest",
+   "pos": [
+    1450,
+    0
+   ],
+   "radius": 240
+  },
+  {
+   "kind": "park",
+   "pos": [
+    760,
+    665
+   ],
+   "radius": 60
+  }
+ ],
+ "nodes": [
+  {
+   "id": "old_00",
+   "name": "Market Row A1",
+   "type": "cafe",
+   "pos": [
+    614.7,
+    509.5
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_01",
+   "name": "Market Row A2",
+   "type": "place",
+   "pos": [
+    701.4,
+    529.6
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_02",
+   "name": "Market Row A3",
+   "type": "cafe",
+   "pos": [
+    806.0,
+    506.7
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_03",
+   "name": "Market Row A4",
+   "type": "shop",
+   "pos": [
+    896.4,
+    507.6
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_10",
+   "name": "Market Row B1",
+   "type": "shop",
+   "pos": [
+    607.1,
+    602.7
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_11",
+   "name": "Market Row B2",
+   "type": "place",
+   "pos": [
+    701.8,
+    617.0
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_12",
+   "name": "Market Row B3",
+   "type": "place",
+   "pos": [
+    813.9,
+    617.5
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_13",
+   "name": "Market Row B4",
+   "type": "place",
+   "pos": [
+    907.3,
+    611.9
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_20",
+   "name": "Market Row C1",
+   "type": "shop",
+   "pos": [
+    606.4,
+    720.8
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_21",
+   "name": "Market Row C2",
+   "type": "cafe",
+   "pos": [
+    712.6,
+    711.2
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_22",
+   "name": "Market Row C3",
+   "type": "place",
+   "pos": [
+    804.3,
+    719.5
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_23",
+   "name": "Market Row C4",
+   "type": "place",
+   "pos": [
+    893.1,
+    712.1
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_30",
+   "name": "Market Row D1",
+   "type": "place",
+   "pos": [
+    616.2,
+    806.4
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_31",
+   "name": "Market Row D2",
+   "type": "shop",
+   "pos": [
+    716.9,
+    808.6
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_32",
+   "name": "Market Row D3",
+   "type": "shop",
+   "pos": [
+    815.4,
+    802.8
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "old_33",
+   "name": "Market Row D4",
+   "type": "shop",
+   "pos": [
+    904.0,
+    817.7
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "tow_00",
+   "name": "Tower Block A1",
+   "type": "office",
+   "pos": [
+    1176.0,
+    425.9
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_01",
+   "name": "Tower Block A2",
+   "type": "place",
+   "pos": [
+    1291.6,
+    416.0
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_02",
+   "name": "Tower Block A3",
+   "type": "place",
+   "pos": [
+    1427.5,
+    424.6
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_10",
+   "name": "Tower Block B1",
+   "type": "place",
+   "pos": [
+    1182.2,
+    531.5
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_11",
+   "name": "Tower Block B2",
+   "type": "place",
+   "pos": [
+    1293.3,
+    536.8
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_12",
+   "name": "Tower Block B3",
+   "type": "office",
+   "pos": [
+    1418.4,
+    549.2
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_20",
+   "name": "Tower Block C1",
+   "type": "place",
+   "pos": [
+    1185.3,
+    661.5
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_21",
+   "name": "Tower Block C2",
+   "type": "place",
+   "pos": [
+    1296.8,
+    657.0
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_22",
+   "name": "Tower Block C3",
+   "type": "office",
+   "pos": [
+    1421.6,
+    659.1
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_30",
+   "name": "Tower Block D1",
+   "type": "office",
+   "pos": [
+    1188.9,
+    779.5
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_31",
+   "name": "Tower Block D2",
+   "type": "place",
+   "pos": [
+    1291.2,
+    784.0
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "tow_32",
+   "name": "Tower Block D3",
+   "type": "place",
+   "pos": [
+    1415.7,
+    777.7
+   ],
+   "district": "towers"
+  },
+  {
+   "id": "urb_00",
+   "name": "Uptown A1",
+   "type": "place",
+   "pos": [
+    540.9,
+    958.5
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_01",
+   "name": "Uptown A2",
+   "type": "place",
+   "pos": [
+    689.4,
+    959.7
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_02",
+   "name": "Uptown A3",
+   "type": "place",
+   "pos": [
+    820.7,
+    945.2
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_03",
+   "name": "Uptown A4",
+   "type": "shop",
+   "pos": [
+    930.9,
+    976.7
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_10",
+   "name": "Uptown B1",
+   "type": "residence",
+   "pos": [
+    543.2,
+    1083.0
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_11",
+   "name": "Uptown B2",
+   "type": "shop",
+   "pos": [
+    676.1,
+    1070.5
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_12",
+   "name": "Uptown B3",
+   "type": "shop",
+   "pos": [
+    824.6,
+    1076.1
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_13",
+   "name": "Uptown B4",
+   "type": "shop",
+   "pos": [
+    954.5,
+    1092.3
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_20",
+   "name": "Uptown C1",
+   "type": "place",
+   "pos": [
+    578.3,
+    1196.0
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_21",
+   "name": "Uptown C2",
+   "type": "place",
+   "pos": [
+    671.1,
+    1216.3
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_22",
+   "name": "Uptown C3",
+   "type": "shop",
+   "pos": [
+    809.4,
+    1213.6
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "urb_23",
+   "name": "Uptown C4",
+   "type": "residence",
+   "pos": [
+    926.3,
+    1195.8
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "sub_00",
+   "name": "Westend Lane A1",
+   "type": "residence",
+   "pos": [
+    112.2,
+    484.0
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_01",
+   "name": "Westend Lane A2",
+   "type": "residence",
+   "pos": [
+    271.4,
+    480.9
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_02",
+   "name": "Westend Lane A3",
+   "type": "residence",
+   "pos": [
+    397.4,
+    502.3
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_10",
+   "name": "Westend Lane B1",
+   "type": "residence",
+   "pos": [
+    113.9,
+    613.6
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_11",
+   "name": "Westend Lane B2",
+   "type": "residence",
+   "pos": [
+    268.1,
+    593.7
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_12",
+   "name": "Westend Lane B3",
+   "type": "residence",
+   "pos": [
+    429.1,
+    616.4
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_20",
+   "name": "Westend Lane C1",
+   "type": "residence",
+   "pos": [
+    110.4,
+    733.2
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_21",
+   "name": "Westend Lane C2",
+   "type": "residence",
+   "pos": [
+    264.0,
+    762.2
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_22",
+   "name": "Westend Lane C3",
+   "type": "residence",
+   "pos": [
+    406.8,
+    734.2
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_30",
+   "name": "Westend Lane D1",
+   "type": "residence",
+   "pos": [
+    126.8,
+    878.9
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_31",
+   "name": "Westend Lane D2",
+   "type": "residence",
+   "pos": [
+    287.3,
+    906.1
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "sub_32",
+   "name": "Westend Lane D3",
+   "type": "residence",
+   "pos": [
+    377.4,
+    920.9
+   ],
+   "district": "west_end"
+  },
+  {
+   "id": "vil_00",
+   "name": "Millbrook A1",
+   "type": "residence",
+   "pos": [
+    58.6,
+    26.8
+   ],
+   "district": "millbrook"
+  },
+  {
+   "id": "vil_01",
+   "name": "Millbrook A2",
+   "type": "farm",
+   "pos": [
+    152.2,
+    29.0
+   ],
+   "district": "millbrook"
+  },
+  {
+   "id": "vil_10",
+   "name": "Millbrook B1",
+   "type": "residence",
+   "pos": [
+    58.5,
+    173.4
+   ],
+   "district": "millbrook"
+  },
+  {
+   "id": "vil_11",
+   "name": "Millbrook B2",
+   "type": "farm",
+   "pos": [
+    159.4,
+    191.6
+   ],
+   "district": "millbrook"
+  },
+  {
+   "id": "university",
+   "name": "Riverside University",
+   "type": "university",
+   "pos": [
+    1050,
+    1060
+   ],
+   "district": "uptown"
+  },
+  {
+   "id": "central",
+   "name": "Central Station",
+   "type": "hub",
+   "pos": [
+    900,
+    760
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "south_bridge",
+   "name": "South Bridge",
+   "type": "bridge",
+   "pos": [
+    1080,
+    820
+   ],
+   "district": "old_town"
+  },
+  {
+   "id": "north_bridge",
+   "name": "North Bridge",
+   "type": "bridge",
+   "pos": [
+    1060,
+    520
+   ],
+   "district": "old_town"
+  }
+ ],
+ "edges": [
+  [
+   "old_00",
+   "old_01"
+  ],
+  [
+   "old_00",
+   "old_10"
+  ],
+  [
+   "old_01",
+   "old_02"
+  ],
+  [
+   "old_01",
+   "old_11"
+  ],
+  [
+   "old_02",
+   "old_03"
+  ],
+  [
+   "old_02",
+   "old_12"
+  ],
+  [
+   "old_03",
+   "old_13"
+  ],
+  [
+   "old_10",
+   "old_11"
+  ],
+  [
+   "old_10",
+   "old_20"
+  ],
+  [
+   "old_11",
+   "old_12"
+  ],
+  [
+   "old_11",
+   "old_21"
+  ],
+  [
+   "old_12",
+   "old_13"
+  ],
+  [
+   "old_12",
+   "old_22"
+  ],
+  [
+   "old_13",
+   "old_23"
+  ],
+  [
+   "old_20",
+   "old_21"
+  ],
+  [
+   "old_20",
+   "old_30"
+  ],
+  [
+   "old_21",
+   "old_22"
+  ],
+  [
+   "old_21",
+   "old_31"
+  ],
+  [
+   "old_22",
+   "old_23"
+  ],
+  [
+   "old_22",
+   "old_32"
+  ],
+  [
+   "old_23",
+   "old_33"
+  ],
+  [
+   "old_30",
+   "old_31"
+  ],
+  [
+   "old_31",
+   "old_32"
+  ],
+  [
+   "old_32",
+   "old_33"
+  ],
+  [
+   "tow_00",
+   "tow_01"
+  ],
+  [
+   "tow_00",
+   "tow_10"
+  ],
+  [
+   "tow_01",
+   "tow_02"
+  ],
+  [
+   "tow_01",
+   "tow_11"
+  ],
+  [
+   "tow_02",
+   "tow_12"
+  ],
+  [
+   "tow_10",
+   "tow_11"
+  ],
+  [
+   "tow_10",
+   "tow_20"
+  ],
+  [
+   "tow_11",
+   "tow_12"
+  ],
+  [
+   "tow_11",
+   "tow_21"
+  ],
+  [
+   "tow_12",
+   "tow_22"
+  ],
+  [
+   "tow_20",
+   "tow_21"
+  ],
+  [
+   "tow_20",
+   "tow_30"
+  ],
+  [
+   "tow_21",
+   "tow_22"
+  ],
+  [
+   "tow_21",
+   "tow_31"
+  ],
+  [
+   "tow_22",
+   "tow_32"
+  ],
+  [
+   "tow_30",
+   "tow_31"
+  ],
+  [
+   "tow_31",
+   "tow_32"
+  ],
+  [
+   "urb_00",
+   "urb_01"
+  ],
+  [
+   "urb_00",
+   "urb_10"
+  ],
+  [
+   "urb_01",
+   "urb_02"
+  ],
+  [
+   "urb_01",
+   "urb_11"
+  ],
+  [
+   "urb_02",
+   "urb_03"
+  ],
+  [
+   "urb_02",
+   "urb_12"
+  ],
+  [
+   "urb_03",
+   "urb_13"
+  ],
+  [
+   "urb_10",
+   "urb_11"
+  ],
+  [
+   "urb_10",
+   "urb_20"
+  ],
+  [
+   "urb_11",
+   "urb_12"
+  ],
+  [
+   "urb_11",
+   "urb_21"
+  ],
+  [
+   "urb_12",
+   "urb_13"
+  ],
+  [
+   "urb_12",
+   "urb_22"
+  ],
+  [
+   "urb_13",
+   "urb_23"
+  ],
+  [
+   "urb_20",
+   "urb_21"
+  ],
+  [
+   "urb_21",
+   "urb_22"
+  ],
+  [
+   "urb_22",
+   "urb_23"
+  ],
+  [
+   "sub_00",
+   "sub_01"
+  ],
+  [
+   "sub_00",
+   "sub_10"
+  ],
+  [
+   "sub_01",
+   "sub_02"
+  ],
+  [
+   "sub_01",
+   "sub_11"
+  ],
+  [
+   "sub_02",
+   "sub_12"
+  ],
+  [
+   "sub_10",
+   "sub_11"
+  ],
+  [
+   "sub_10",
+   "sub_20"
+  ],
+  [
+   "sub_11",
+   "sub_12"
+  ],
+  [
+   "sub_11",
+   "sub_21"
+  ],
+  [
+   "sub_12",
+   "sub_22"
+  ],
+  [
+   "sub_20",
+   "sub_21"
+  ],
+  [
+   "sub_20",
+   "sub_30"
+  ],
+  [
+   "sub_21",
+   "sub_22"
+  ],
+  [
+   "sub_21",
+   "sub_31"
+  ],
+  [
+   "sub_22",
+   "sub_32"
+  ],
+  [
+   "sub_30",
+   "sub_31"
+  ],
+  [
+   "sub_31",
+   "sub_32"
+  ],
+  [
+   "vil_00",
+   "vil_01"
+  ],
+  [
+   "vil_00",
+   "vil_10"
+  ],
+  [
+   "vil_01",
+   "vil_11"
+  ],
+  [
+   "vil_10",
+   "vil_11"
+  ],
+  [
+   "old_33",
+   "central"
+  ],
+  [
+   "central",
+   "south_bridge"
+  ],
+  [
+   "south_bridge",
+   "tow_30"
+  ],
+  [
+   "old_03",
+   "north_bridge"
+  ],
+  [
+   "north_bridge",
+   "tow_00"
+  ],
+  [
+   "old_30",
+   "urb_01"
+  ],
+  [
+   "old_32",
+   "urb_02"
+  ],
+  [
+   "urb_23",
+   "university"
+  ],
+  [
+   "urb_13",
+   "central"
+  ],
+  [
+   "sub_12",
+   "old_00"
+  ],
+  [
+   "sub_32",
+   "old_30"
+  ],
+  [
+   "vil_11",
+   "sub_00"
+  ],
+  [
+   "vil_00",
+   "sub_00",
+   "train"
+  ],
+  [
+   "sub_00",
+   "central",
+   "train"
+  ],
+  [
+   "central",
+   "tow_22",
+   "train"
+  ],
+  [
+   "urb_00",
+   "old_11",
+   "tram"
+  ],
+  [
+   "old_11",
+   "central",
+   "tram"
+  ],
+  [
+   "central",
+   "university",
+   "tram"
+  ],
+  [
+   "sub_20",
+   "old_20",
+   "bus"
+  ],
+  [
+   "old_20",
+   "old_23",
+   "bus"
+  ],
+  [
+   "old_23",
+   "tow_11",
+   "bus"
+  ]
+ ]
+}
