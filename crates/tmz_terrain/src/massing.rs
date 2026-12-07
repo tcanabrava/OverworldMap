@@ -26,7 +26,7 @@ type V = [f32; 3];
 /// Palette entries after the roof colours and the road gray; see
 /// [`crate::baked::building_palette`].
 pub(crate) const WALL_PALETTE: u8 = 57;
-pub(crate) const WALLS: usize = 8;
+pub(crate) const WALLS: usize = 9;
 pub(crate) const WINDOW_PALETTE: u8 = WALL_PALETTE + WALLS as u8;
 
 /// Wall materials, in palette order.
@@ -41,6 +41,8 @@ pub(crate) enum Wall {
     Sandstone,
     Concrete,
     Glass,
+    /// Dark red-brown boards, for barns.
+    Timber,
 }
 
 impl Wall {
@@ -53,6 +55,7 @@ impl Wall {
         [196, 176, 140],
         [150, 150, 146],
         [96, 122, 140],
+        [118, 64, 50],
     ];
 
     fn palette(self) -> u8 {
@@ -86,6 +89,8 @@ pub(crate) struct Massing {
     /// Towers: storeys of full-footprint podium below a narrower shaft.
     pub podium: f32,
     pub seed: u64,
+    /// No windows, timber walls.
+    pub barn: bool,
 }
 
 const FLOOR: f32 = 3.0;
@@ -161,7 +166,19 @@ impl Massing {
         // Whole storeys, so window rows line up with the eaves.
         let eave = (eave / FLOOR).round().max(1.0) * FLOOR;
         let palette = (style as u8 * 4 + tone % 4) * 2;
-        Massing { centre, axis, half, eave, roof, style, palette, wall, podium, seed }
+        Massing { centre, axis, half, eave, roof, style, palette, wall, podium, seed, barn: false }
+    }
+
+    /// A barn: low timber walls under a big gabled roof.
+    pub(crate) fn barn(self) -> Self {
+        let pitch = (28.0f32 + 8.0 * hash01(self.seed ^ 5, 0, 0)).to_radians().tan();
+        Massing {
+            wall: Wall::Timber,
+            roof: Roof::Gable((self.half[1] * pitch).min(9.0)),
+            eave: FLOOR * 1.5,
+            barn: true,
+            ..self
+        }
     }
 
     /// Height of the highest point above the base.
@@ -295,6 +312,9 @@ impl Massing {
     /// The facade split: floors, then bays, each bay one window.
     #[allow(clippy::too_many_arguments)]
     fn windows(&self, a: P, b: P, bottom: f32, top: f32, normal: V, side: usize, out: &mut Vec<(V, V, u8)>) {
+        if self.barn {
+            return;
+        }
         let length = (b[0] - a[0]).hypot(b[1] - a[1]);
         let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
         let floors = ((top - bottom - 0.6) / FLOOR).floor() as i32;

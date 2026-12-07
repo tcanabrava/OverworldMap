@@ -172,6 +172,13 @@ pub fn cell_color(cell: Cell, season: Season) -> Rgb {
                 scale(grass(season, 0), 0.8)
             }
         }
+        Cell::Track => {
+            if winter {
+                [212, 212, 216]
+            } else {
+                [166, 142, 104]
+            }
+        }
         Cell::Street => [104, 104, 108],
         Cell::Avenue => [128, 128, 130],
         Cell::Tram => [150, 72, 70],
@@ -236,7 +243,7 @@ impl Surface {
             Cell::Grass(_) | Cell::Meadow(_) | Cell::Park(9) => Surface::Grass,
             Cell::Forest(_) | Cell::Park(_) | Cell::Hedge => Surface::Trees,
             Cell::Field { .. } => Surface::Field,
-            Cell::Water(_) | Cell::Bank | Cell::Bridge => Surface::Soil,
+            Cell::Water(_) | Cell::Bank | Cell::Bridge | Cell::Track => Surface::Soil,
             Cell::Plaza
             | Cell::Yard
             | Cell::Roof { .. }

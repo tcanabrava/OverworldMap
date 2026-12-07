@@ -59,6 +59,8 @@ pub enum Cell {
     Forest(u8),
     Field { crop: u8, stripe: bool },
     Hedge,
+    /// A dirt farm track.
+    Track,
     Park(u8),
     Water(u8),
     Bank,
