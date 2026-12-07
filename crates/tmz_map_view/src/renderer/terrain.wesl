@@ -9,6 +9,24 @@ import bevy_pbr::render::{
 struct Terrain { detail: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> terrain: Terrain;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var surface: texture_2d<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var ground: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var field_ids: texture_2d<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var field_uv: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var field_table: texture_2d<f32>;
+// hedge.w: map units per ground texel; track.w: 1 when fields are baked.
+// lattice.x: ground texels per street-grid lattice step.
+struct FieldColors { hedge: vec4<f32>, track: vec4<f32>, lattice: vec4<f32> }
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> field_colors: FieldColors;
+
+const HEDGE: u32 = 1u;
+const TRACK_U: u32 = 2u;
+const TRACK_V: u32 = 4u;
+const FURROWS: u32 = 8u;
+const FURROWS_ALONG_U: u32 = 16u;
+const TABLE_WIDTH: u32 = 2048u;
+// Widths in map units, measured into the field from its edge.
+const HEDGE_WIDTH: f32 = 2.4;
+const TRACK_WIDTH: f32 = 2.8;
 
 const GRASS: u32 = 0u;
 const TREES: u32 = 1u;
@@ -125,6 +143,117 @@ fn blend(uv: vec2<f32>) -> Blend {
     return out;
 }
 
+fn table(id: u32, k: u32) -> vec4<f32> {
+    let i = (id - 1u) * 2u + k;
+    return textureLoad(field_table, vec2<i32>(i32(i % TABLE_WIDTH), i32(i / TABLE_WIDTH)), 0);
+}
+
+// Street-grid coordinates at texel position `t` (0 at the ground's
+// top-left corner), interpolated from the lattice as the generator does.
+fn grid_at(t: vec2<f32>) -> vec2<f32> {
+    let size = vec2<i32>(textureDimensions(field_uv));
+    let f = clamp(t / field_colors.lattice.x, vec2<f32>(0.0), vec2<f32>(size - 1));
+    let c = min(vec2<i32>(floor(f)), size - 2);
+    let k = f - vec2<f32>(c);
+    let a = textureLoad(field_uv, c, 0).rg;
+    let b = textureLoad(field_uv, c + vec2<i32>(1, 0), 0).rg;
+    let d = textureLoad(field_uv, c + vec2<i32>(0, 1), 0).rg;
+    let e = textureLoad(field_uv, c + vec2<i32>(1, 1), 0).rg;
+    return mix(mix(a, b, k.x), mix(d, e, k.x), k.y);
+}
+
+fn inside(p: vec2<f32>, r: vec4<f32>) -> bool {
+    return p.x >= r.x && p.x < r.z && p.y >= r.y && p.y < r.w;
+}
+
+// 1 within `width` of an edge, 0 beyond, antialiased over the pixel.
+fn band(d: f32, width: f32, footprint: f32) -> f32 {
+    return 1.0 - smoothstep(width - footprint * 0.5, width + footprint * 0.5, d);
+}
+
+struct Fields { found: bool, color: vec3<f32>, b: Blend }
+
+// The field the point at `uv` lies in, drawn from its shape: colour from
+// the field's own texels only (no bleeding across the edge), then hedges,
+// tracks and furrows.
+fn fields(uv: vec2<f32>, b_in: Blend, footprint: f32) -> Fields {
+    var out: Fields;
+    out.found = false;
+    out.b = b_in;
+    if field_colors.track.w < 0.5 { return out; }
+    let size = vec2<i32>(textureDimensions(field_ids));
+    let t = uv * vec2<f32>(size) - 0.5;
+    let base = vec2<i32>(floor(t));
+    let at = array<vec2<i32>, 4>(vec2<i32>(0, 0), vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(1, 1));
+    var texels: array<vec2<i32>, 4>;
+    var ids: vec4<u32>;
+    var nearest = 0;
+    for (var i = 0; i < 4; i++) {
+        texels[i] = clamp(base + at[i], vec2<i32>(0), size - 1);
+        ids[i] = textureLoad(field_ids, texels[i], 0).r;
+        if b_in.weights[i] > b_in.weights[nearest] { nearest = i; }
+    }
+    if ids[nearest] == 0u { return out; }
+    let w = b_in.weights;
+    let tp = uv * vec2<f32>(size);
+    let gp = grid_at(tp);
+    var chosen = ids[nearest];
+    if !inside(gp, table(chosen, 0u)) {
+        for (var i = 0; i < 4; i++) {
+            if ids[i] > 0u && inside(gp, table(ids[i], 0u)) {
+                chosen = ids[i];
+                break;
+            }
+        }
+    }
+    var color = vec3<f32>(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 4; i++) {
+        if ids[i] == chosen {
+            color += w[i] * textureLoad(ground, texels[i], 0).rgb;
+            out.b.weights[i] = w[i];
+            total += w[i];
+        } else {
+            out.b.weights[i] = 0.0;
+        }
+    }
+    color /= total;
+    out.b.weights /= total;
+    // Grid units per map unit, from neighbouring texels.
+    let texel = field_colors.hedge.w;
+    let gx = grid_at(tp + vec2<f32>(0.5, 0.0)) - grid_at(tp - vec2<f32>(0.5, 0.0));
+    let gy = grid_at(tp + vec2<f32>(0.0, 0.5)) - grid_at(tp - vec2<f32>(0.0, 0.5));
+    let gu = max(length(vec2<f32>(gx.x, gy.x)), 1e-5) / texel;
+    let gv = max(length(vec2<f32>(gx.y, gy.y)), 1e-5) / texel;
+    let rect = table(chosen, 0u);
+    let info = table(chosen, 1u);
+    let flags = u32(info.x + 0.5);
+    // Map units from the field's u0 and v0 edges.
+    let du = (gp.x - rect.x) / gu;
+    let dv = (gp.y - rect.y) / gv;
+    if (flags & FURROWS) != 0u && info.y > 0.0 {
+        let across = select(du, dv, (flags & FURROWS_ALONG_U) != 0u);
+        let phase = abs(fract(across / info.y) - 0.5) * info.y;
+        let furrow = band(phase, info.y * 0.18, footprint);
+        // Furrows narrower than a pixel fade to their average.
+        let fade = 1.0 - smoothstep(info.y * 0.3, info.y * 0.8, footprint);
+        color *= 1.0 - 0.12 * furrow * fade;
+    }
+    if (flags & HEDGE) != 0u {
+        let hedge = band(min(du, dv), HEDGE_WIDTH, footprint);
+        color = mix(color, field_colors.hedge.rgb, hedge);
+        if hedge > 0.5 { out.b.kinds = vec4<u32>(TREES); }
+    }
+    var track = 0.0;
+    if (flags & TRACK_U) != 0u { track = max(track, band(du, TRACK_WIDTH, footprint)); }
+    if (flags & TRACK_V) != 0u { track = max(track, band(dv, TRACK_WIDTH, footprint)); }
+    color = mix(color, field_colors.track.rgb, track);
+    if track > 0.5 { out.b.kinds = vec4<u32>(SOIL); }
+    out.found = true;
+    out.color = color;
+    return out;
+}
+
 fn blended(b: Blend, p: vec2<f32>, footprint: f32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < 4; i++) {
@@ -155,7 +284,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let p = in.world_position.xy;
     // Map units covered by one pixel.
     let footprint = max(length(fwidth(p)), 0.001);
-    let b = blend(in.uv);
+    let field = fields(in.uv, blend(in.uv), footprint);
+    let b = field.b;
+    if field.found {
+        pbr.material.base_color = vec4<f32>(field.color, 1.0);
+    }
     let here = blended(b, p, footprint);
     let e = 0.3;
     let dx = blended(b, p + vec2<f32>(e, 0.0), footprint).x - here.x;

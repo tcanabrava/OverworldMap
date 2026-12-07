@@ -109,6 +109,13 @@ impl StreetGrid {
         }
     }
 
+    /// The solved lattice: `(columns, rows, texels per step, (u, v) row by
+    /// row)`. [`StreetGrid::at`] interpolates it bilinearly.
+    pub(crate) fn lattice(&self) -> (usize, usize, usize, Vec<[f32; 2]>) {
+        let uv = self.u.iter().zip(&self.v).map(|(u, v)| [*u, *v]).collect();
+        (self.cols, self.rows, self.step, uv)
+    }
+
     /// `(u, v)` at texel coordinates, bilinearly interpolated.
     pub(crate) fn at(&self, x: f32, y: f32) -> (f32, f32) {
         let fx = (x / self.step as f32).clamp(0.0, (self.cols - 1) as f32);

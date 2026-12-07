@@ -91,6 +91,28 @@ pub struct BakedCity {
     /// One [`crate::Surface`] byte per ground texel.
     pub surface: Vec<u8>,
     pub meshes: Vec<BakedMesh>,
+    /// Field shapes over the ground, for procedural cities.
+    pub fields: Option<BakedFields>,
+}
+
+/// Fields drawn sharp by the renderer instead of from ground texels. The
+/// ground then holds each field's plain colour; hedges, tracks and furrows
+/// come from here.
+pub struct BakedFields {
+    /// Per ground texel: 0, or 1 + the index of the field drawing it.
+    pub ids: Vec<u32>,
+    /// Street-grid coordinates `(u, v)` on a `lattice[0]` x `lattice[1]`
+    /// lattice, one node every `step` ground texels, row by row. Bilinearly
+    /// interpolated at (texel coordinates / `step`), clamped to the lattice,
+    /// they tell exactly where a point lies in its field.
+    pub uv: Vec<[f32; 2]>,
+    pub lattice: [u32; 2],
+    pub step: u32,
+    /// Two entries per field: its rectangle `(u0, v0, u1, v1)` in grid
+    /// coordinates, then `(flags, furrow period in map units, 0, 0)`. Flags:
+    /// 1 hedge along the `u0` and `v0` edges, 2 track along `u0`, 4 track
+    /// along `v0`, 8 furrows, 16 furrows along `u`.
+    pub table: Vec<[f32; 4]>,
 }
 
 /// All expensive work is performed by the Cargo build script.
@@ -115,10 +137,16 @@ pub fn bake_city_with_positions(
 ) -> Vec<u8> {
     // Procedural buildings come as shapes (`massing`); real ones as
     // footprints to extrude.
-    let (terrain, massings) = match real {
-        Some(real) => (real.terrain(), Vec::new()),
-        None => crate::generate_city(map, CITY_SEED),
+    let (terrain, massings, fields) = match real {
+        Some(real) => (real.terrain(), Vec::new(), None),
+        None => {
+            let (terrain, massings, fields) = crate::generate_city(map, CITY_SEED);
+            (terrain, massings, Some(fields))
+        }
     };
+    // With field shapes, the ground holds each field's plain colour and the
+    // view draws hedges, tracks and furrows on top.
+    let ground_cells = fields.as_ref().map_or(&terrain.cells, |fields| &fields.under);
     let buildings: Vec<_> = match real {
         Some(real) => real.footprints(),
         None => massings.iter().map(|m| (m.footprint(0), m.palette)).collect(),
@@ -147,7 +175,7 @@ pub fn bake_city_with_positions(
         height.max(tree.position[2] + tree.height() + 12.)
     });
     let ground_mesh = ground_mesh(&terrain, real);
-    let mut out = b"HTCITY09".to_vec();
+    let mut out = b"HTCITY10".to_vec();
     write_u32(&mut out, terrain.width as u32);
     write_u32(&mut out, terrain.height as u32);
     for value in terrain.centre().into_iter().chain(terrain.size()) {
@@ -170,7 +198,7 @@ pub fn bake_city_with_positions(
     }
     // Pre-render each seasonal ground and compress flat colors losslessly.
     for season in SEASONS {
-        let pixels = terrain.render_ground(season);
+        let pixels = crate::render::ground_of(ground_cells, season);
         let mut runs = Vec::new();
         let mut i = 0;
         while i < pixels.len() {
@@ -187,7 +215,7 @@ pub fn bake_city_with_positions(
         out.extend(runs);
     }
     // One season-independent surface byte per texel, run-length encoded.
-    let surface = terrain.render_surface();
+    let surface = crate::render::surface_of(ground_cells);
     let mut runs = Vec::new();
     let mut i = 0;
     while i < surface.len() {
@@ -463,6 +491,29 @@ pub fn bake_city_with_positions(
         }
         write_u32(&mut out, tree.variation);
     }
+    match &fields {
+        Some(fields) => {
+            write_u32(&mut out, fields.fields.len() as u32);
+            for field in &fields.fields {
+                for value in field.rect {
+                    write_f32(&mut out, value);
+                }
+                write_u32(&mut out, field.flags);
+                write_f32(&mut out, field.period);
+            }
+            for id in &fields.ids {
+                write_u32(&mut out, *id);
+            }
+            let (columns, rows, step, uv) = &fields.lattice;
+            for value in [columns, rows, step] {
+                write_u32(&mut out, *value as u32);
+            }
+            for value in uv.iter().flatten() {
+                write_f32(&mut out, *value);
+            }
+        }
+        None => write_u32(&mut out, 0),
+    }
     let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     compressed.write_all(&out).expect("compress city");
     compressed.finish().expect("finish compressed city")
@@ -524,7 +575,7 @@ pub fn load_city_bounds(bytes: &[u8]) -> Result<([f32; 2], [f32; 2]), String> {
         header.copy_from_slice(bytes.get(..32).ok_or("truncated city header")?);
     }
     let mut reader = Reader(&header);
-    if !matches!(reader.take(8)?, b"HTCITY07" | b"HTCITY08" | b"HTCITY09") {
+    if !matches!(reader.take(8)?, b"HTCITY07" | b"HTCITY08" | b"HTCITY09" | b"HTCITY10") {
         return Err("invalid city header".into());
     }
     reader.u32()?;
@@ -549,10 +600,11 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
         bytes
     };
     let mut reader = Reader(bytes);
-    let (indexed_roads, has_trees) = match reader.take(8)? {
-        b"HTCITY07" => (false, false),
-        b"HTCITY08" => (true, false),
-        b"HTCITY09" => (true, true),
+    let (indexed_roads, has_trees, has_fields) = match reader.take(8)? {
+        b"HTCITY07" => (false, false, false),
+        b"HTCITY08" => (true, false, false),
+        b"HTCITY09" => (true, true, false),
+        b"HTCITY10" => (true, true, true),
         _ => return Err("invalid baked city version".into()),
     };
     let width = reader.u32()?;
@@ -740,6 +792,46 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
             });
         }
     }
+    let mut fields = None;
+    if has_fields {
+        let count = reader.u32()? as usize;
+        if count > 0 {
+            if count > reader.0.len() / 24 {
+                return Err("invalid field count".into());
+            }
+            let mut table = Vec::with_capacity(count * 2);
+            for _ in 0..count {
+                let rect = [reader.f32()?, reader.f32()?, reader.f32()?, reader.f32()?];
+                let flags = reader.u32()?;
+                let period = reader.f32()?;
+                table.push(rect);
+                table.push([flags as f32, period, 0.0, 0.0]);
+            }
+            let texels = width as usize * height as usize;
+            if reader.0.len() < texels * 4 {
+                return Err("truncated field layer".into());
+            }
+            let mut ids = Vec::with_capacity(texels);
+            for _ in 0..texels {
+                let id = reader.u32()?;
+                if id as usize > count {
+                    return Err("invalid field id".into());
+                }
+                ids.push(id);
+            }
+            let lattice = [reader.u32()?, reader.u32()?];
+            let step = reader.u32()?;
+            let nodes = lattice[0] as usize * lattice[1] as usize;
+            if lattice.iter().any(|n| *n < 2) || step == 0 || reader.0.len() < nodes * 8 {
+                return Err("invalid field lattice".into());
+            }
+            let mut uv = Vec::with_capacity(nodes);
+            for _ in 0..nodes {
+                uv.push([reader.f32()?, reader.f32()?]);
+            }
+            fields = Some(BakedFields { ids, lattice, step, uv, table });
+        }
+    }
     if !reader.0.is_empty() {
         return Err("trailing baked city bytes".into());
     }
@@ -758,6 +850,7 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
         ground,
         surface,
         meshes,
+        fields,
     })
 }
 
@@ -832,13 +925,18 @@ mod tests {
     fn baked_assets_preserve_ground_geometry_and_seasons() {
         let map = crate::fixtures::map();
         let map = &map;
-        let (terrain, massings) = crate::generate_city(map, CITY_SEED);
+        let (terrain, massings, fields) = crate::generate_city(map, CITY_SEED);
         let bytes = bake_city(map);
         let mut previous_positions = None;
         for season in SEASONS {
             let city = load_city(&bytes, season).unwrap();
-            assert_eq!(city.ground, terrain.render_ground(season));
-            assert_eq!(city.surface, terrain.render_surface());
+            assert_eq!(city.ground, crate::render::ground_of(&fields.under, season));
+            assert_eq!(city.surface, crate::render::surface_of(&fields.under));
+            let baked = city.fields.as_ref().expect("procedural cities bake their fields");
+            assert_eq!(baked.ids, fields.ids);
+            assert_eq!(baked.table.len(), fields.fields.len() * 2);
+            assert_eq!(baked.uv, fields.lattice.3);
+            assert_eq!(baked.lattice, [fields.lattice.0 as u32, fields.lattice.1 as u32]);
             assert_eq!(city.size, terrain.size());
             assert_eq!(city.centre, terrain.centre());
             assert_eq!(load_city_bounds(&bytes).unwrap(), (city.centre, city.size));

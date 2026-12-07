@@ -1,7 +1,7 @@
 //! A baked city (`tmz_terrain::baked`) as Bevy meshes: ground, water and
 //! buildings in a season's colours. The host only says which city.
 use super::building_fade::{FadedBuildings, RouteBuildings, city_mesh, empty_city_mesh};
-use super::terrain::{TerrainMaterial, material as terrain_material, surface_image};
+use super::terrain::{FieldImages, TerrainMaterial, material as terrain_material, surface_image};
 use super::{forest, water};
 use crate::{MapBounds, world};
 use bevy::asset::RenderAssetUsages;
@@ -114,7 +114,9 @@ pub fn update_city(
     {
         images.remove(handle.id());
     }
-    let city = load_city(&source.bytes, season).expect("baked city asset is valid");
+    let mut city = load_city(&source.bytes, season).expect("baked city asset is valid");
+    let texel = city.size[0] / city.width as f32;
+    let fields = FieldImages::new(&mut images, city.fields.take(), city.width, city.height);
     view.navigation_height = city.navigation_height;
     let centre = world(city.centre);
     let half = Vec2::from(city.size) * 0.5;
@@ -155,7 +157,7 @@ pub fn update_city(
     let ground_material =
         materials
             .terrain
-            .add(terrain_material(image.clone(), surface.clone(), season));
+            .add(terrain_material(image.clone(), surface.clone(), fields, texel, season));
     let mut handles = Vec::new();
     for tile in ground_tiles(city.ground_mesh) {
         let mut ground = Mesh::new(

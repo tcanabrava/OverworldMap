@@ -258,27 +258,39 @@ impl Surface {
 impl Terrain {
     /// One [`Surface`] byte per texel, matching [`Terrain::render_ground`].
     pub fn render_surface(&self) -> Vec<u8> {
-        self.cells.iter().map(|cell| Surface::of(*cell) as u8).collect()
+        surface_of(&self.cells)
     }
 
     /// Ground beneath vector buildings and roads. Raster roofs and streets
     /// become neutral yards; water pixels become banks beneath the vector water surface.
     pub fn render_ground(&self, season: Season) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.cells.len() * 4);
-        for cell in &self.cells {
-            let ground = if matches!(cell, Cell::Bridge | Cell::Water(_)) {
-                Cell::Bank
-            } else if cell.is_roof() || cell.is_road() {
-                Cell::Yard
-            } else {
-                *cell
-            };
-            out.extend_from_slice(&cell_color(ground, season));
-            out.push(255);
-        }
-        out
+        ground_of(&self.cells, season)
     }
+}
 
+/// [`Terrain::render_surface`] for any cells.
+pub(crate) fn surface_of(cells: &[Cell]) -> Vec<u8> {
+    cells.iter().map(|cell| Surface::of(*cell) as u8).collect()
+}
+
+/// [`Terrain::render_ground`] for any cells.
+pub(crate) fn ground_of(cells: &[Cell], season: Season) -> Vec<u8> {
+    let mut out = Vec::with_capacity(cells.len() * 4);
+    for cell in cells {
+        let ground = if matches!(cell, Cell::Bridge | Cell::Water(_)) {
+            Cell::Bank
+        } else if cell.is_roof() || cell.is_road() {
+            Cell::Yard
+        } else {
+            *cell
+        };
+        out.extend_from_slice(&cell_color(ground, season));
+        out.push(255);
+    }
+    out
+}
+
+impl Terrain {
     /// RGBA8 pixels (row-major, top-left first) for `season`.
     pub fn render(&self, season: Season) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.cells.len() * 4);
