@@ -1,12 +1,14 @@
 //! City blocks: a street grid, and each block filled according to its style.
 //!
-//! Coordinates here are texels in the district's (rotated) grid.
+//! Coordinates here are texels in the district's (rotated) grid. The grid
+//! comes from the strongest district; what fills a block can come from a
+//! neighbouring one, and thins out to detached houses where the city does.
 
 use crate::cell::{Cell, Shade, Style};
-use crate::noise::{hash, hash01};
+use crate::noise::{hash, hash01, smoothstep};
 
 /// Block size in texels (including the street on its top/left edge).
-fn block_size(style: Style) -> (i64, i64) {
+pub(crate) fn block_size(style: Style) -> (i64, i64) {
     match style {
         Style::OldTown | Style::Ruin => (7, 7),
         Style::Urban => (11, 10),
@@ -41,7 +43,7 @@ impl Rect {
         } else {
             Shade::Flat
         };
-        Some(Cell::Roof { style, shade, tone })
+        Some(Cell::Roof { style, shade, tone, level: 0 })
     }
 }
 
@@ -49,15 +51,31 @@ fn r(x0: i64, y0: i64, x1: i64, y1: i64) -> Rect {
     Rect { x0, y0, x1, y1 }
 }
 
-/// The texel at (`u`, `v`) inside a built-up area of the given style.
-pub(crate) fn block(seed: u64, u: i64, v: i64, style: Style, density: f32) -> Cell {
-    let (w, h) = block_size(style);
+/// The texel at (`u`, `v`) of a block on `grid`'s street grid, filled with
+/// `style` buildings. `intensity` (0..1) is how built-up the block is: it
+/// sets how many buildings stand there and, through the roof level, how tall.
+pub(crate) fn block(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) -> Cell {
+    let level = (intensity.clamp(0.0, 1.0) * f32::from(Cell::MAX_LEVEL)).round() as u8;
+    match fill(seed, u, v, grid, style, intensity) {
+        Cell::Roof { style, shade, tone, .. } => Cell::Roof { style, shade, tone, level },
+        cell => cell,
+    }
+}
+
+fn fill(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) -> Cell {
+    let (w, h) = block_size(grid);
     let (lx, ly) = (u.rem_euclid(w), v.rem_euclid(h));
     let (bx, by) = (u.div_euclid(w), v.div_euclid(h));
-    let suburban = matches!(style, Style::Suburb | Style::Village);
+    let suburban = matches!(grid, Style::Suburb | Style::Village);
     // Suburbs only get a cross street every second block: longer blocks.
     if lx == 0 || (ly == 0 && (!suburban || by % 2 == 0)) {
         return Cell::Street;
+    }
+    // Towards the edge of a district, more and more blocks are detached
+    // houses with that district's roofs instead of its full block type.
+    let compact = !matches!(style, Style::Suburb | Style::Village | Style::Campus | Style::Ruin);
+    if compact && hash01(seed ^ 43, bx, by) >= smoothstep(0.12, 0.45, intensity) {
+        return house(seed, u, v, (w, h), style, intensity);
     }
     let hs = hash(seed ^ ((style as u64 + 1) * 7919), bx, by);
     let tone = ((hs >> 8) % 4) as u8;
@@ -124,18 +142,17 @@ pub(crate) fn block(seed: u64, u: i64, v: i64, style: Style, density: f32) -> Ce
             Some(c) => c,
             None => Cell::Meadow(1),
         },
-        Style::Suburb | Style::Village => house(seed, u, v, style, density),
+        Style::Suburb | Style::Village => house(seed, u, v, (w, h), style, intensity),
     }
 }
 
-/// Two detached houses per block with gardens; fewer as density drops.
-fn house(seed: u64, u: i64, v: i64, style: Style, density: f32) -> Cell {
-    let (w, h) = block_size(style);
+/// Two detached houses per block with gardens; fewer as intensity drops.
+fn house(seed: u64, u: i64, v: i64, (w, h): (i64, i64), style: Style, intensity: f32) -> Cell {
     let (lx, ly) = (u.rem_euclid(w), v.rem_euclid(h));
     let slot = if lx < w / 2 { 0 } else { 1 };
     let (bx, by) = (u.div_euclid(w) * 2 + slot, v.div_euclid(h));
     let hs = hash(seed ^ 0x5EED, bx, by);
-    let built = hash01(seed ^ 29, bx, by) < (density * 1.7).min(0.95);
+    let built = hash01(seed ^ 29, bx, by) < (0.3 + 0.9 * intensity).min(0.95);
     if built {
         let ox = slot * (w / 2) + 1 + (hs % 2) as i64;
         let oy = 1 + ((hs >> 8) % (h as u64 - 4)) as i64;
@@ -145,15 +162,4 @@ fn house(seed: u64, u: i64, v: i64, style: Style, density: f32) -> Cell {
     }
     // Gardens, the odd tree.
     if hash01(seed ^ 31, u, v) > 0.92 { Cell::Forest(3) } else { Cell::Grass(((hs >> 28) % 3) as u8) }
-}
-
-/// The edge of the city: scattered suburban blocks on their own streets.
-pub(crate) fn fringe(seed: u64, u: i64, v: i64, density: f32) -> Option<Cell> {
-    let (w, h) = block_size(Style::Suburb);
-    let (bx, by) = (u.div_euclid(w), v.div_euclid(h * 2));
-    // Whole blocks are either part of the suburb or still countryside.
-    if hash01(seed ^ 37, bx, by) > (density - 0.28) * 4.0 {
-        return None;
-    }
-    Some(block(seed, u, v, Style::Suburb, density * 0.6))
 }

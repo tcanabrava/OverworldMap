@@ -11,7 +11,7 @@ impl Terrain {
             if seen[start] {
                 continue;
             }
-            let Cell::Roof { style, tone, .. } = self.cells[start] else {
+            let Cell::Roof { style, tone, level, .. } = self.cells[start] else {
                 continue;
             };
             let variation = crate::noise::hash01(
@@ -27,7 +27,10 @@ impl Terrain {
                 Style::Ruin => (3.0, 6.0),
                 _ => (4.0, 5.0),
             };
-            let height = base + (variation * range / 3.0).floor() * 3.0;
+            // Buildings shrink smoothly from the district core to its edge,
+            // so neighbouring styles meet at similar heights.
+            let k = 0.4 + 0.6 * f32::from(level.min(Cell::MAX_LEVEL)) / f32::from(Cell::MAX_LEVEL);
+            let height = (base * k).max(3.0) + (variation * range * k / 3.0).floor() * 3.0;
             let mut stack = vec![start];
             seen[start] = true;
             while let Some(i) = stack.pop() {
@@ -67,6 +70,7 @@ mod tests {
             style: Style::Urban,
             tone: 1,
             shade,
+            level: Cell::MAX_LEVEL,
         };
         let terrain = Terrain {
             origin: [0.0; 2],
@@ -104,11 +108,13 @@ mod tests {
                     style: Style::Towers,
                     tone: 0,
                     shade: Shade::Flat,
+                    level: Cell::MAX_LEVEL,
                 },
                 Cell::Roof {
                     style: Style::Suburb,
                     tone: 0,
                     shade: Shade::Flat,
+                    level: Cell::MAX_LEVEL,
                 },
             ],
         };
@@ -117,5 +123,25 @@ mod tests {
             assert!(heights[0] > heights[1]);
             assert!(heights[0] < 130.0, "navigation plane must clear roofs");
         }
+    }
+
+    #[test]
+    fn buildings_shrink_towards_the_district_edge() {
+        let tower = |level| Cell::Roof { style: Style::Towers, tone: 0, shade: Shade::Flat, level };
+        let terrain = Terrain {
+            origin: [0.0; 2],
+            texel: 3.0,
+            width: 3,
+            height: 1,
+            cells: vec![tower(Cell::MAX_LEVEL), Cell::Street, tower(0)],
+        };
+        let (mut core, mut edge) = (0.0, 0.0);
+        for seed in 0..64 {
+            let heights = terrain.heights(seed);
+            assert!(heights[2] >= 3.0);
+            core += heights[0];
+            edge += heights[2];
+        }
+        assert!(edge < core * 0.6, "core {core}, edge {edge}");
     }
 }

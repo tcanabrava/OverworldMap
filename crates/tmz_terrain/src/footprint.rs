@@ -401,6 +401,7 @@ mod tests {
                             style: Style::Urban,
                             tone: 0,
                             shade: Shade::Flat,
+                            level: Cell::MAX_LEVEL,
                         }
                     } else {
                         Cell::Yard

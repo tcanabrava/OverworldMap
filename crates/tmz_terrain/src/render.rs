@@ -197,7 +197,7 @@ pub fn cell_color(cell: Cell, season: Season) -> Rgb {
                 [150, 144, 134]
             }
         }
-        Cell::Roof { style, shade, tone } => {
+        Cell::Roof { style, shade, tone, .. } => {
             let c = roof_color(style, tone, season);
             match shade {
                 Shade::Flat => c,

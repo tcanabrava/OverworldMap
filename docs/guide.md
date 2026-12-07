@@ -136,7 +136,7 @@ can reuse one city.
 
 ## 3. Generate terrain
 
-`tmz_terrain::generate` turns the graph into a grid of 4-unit texels: ground,
+`tmz_terrain::generate` turns the graph into a grid of 3-unit texels: ground,
 roads, water, buildings, forest and fields. You can render that grid straight
 to pixels, one palette per season:
 

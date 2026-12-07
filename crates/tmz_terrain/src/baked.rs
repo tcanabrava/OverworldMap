@@ -30,16 +30,6 @@ const SEASONS: [Season; 4] = [
     Season::Winter,
     Season::Spring,
 ];
-const STYLES: [Style; 7] = [
-    Style::OldTown,
-    Style::Urban,
-    Style::Towers,
-    Style::Suburb,
-    Style::Village,
-    Style::Campus,
-    Style::Ruin,
-];
-
 /// Fingerprint only geometry inputs, so all seasons can share one baked city.
 /// Custom data must be baked with the same inputs rather than silently using stale geometry.
 pub fn map_fingerprint(map: &Map) -> u64 {
@@ -782,13 +772,14 @@ pub fn building_palette(season: Season) -> Vec<[f32; 4]> {
         }
     };
     let mut colors = Vec::new();
-    for style in STYLES {
+    for style in Style::ALL {
         for tone in 0..4 {
             let rgb = cell_color(
                 Cell::Roof {
                     style,
                     tone,
                     shade: Shade::Flat,
+                    level: 0,
                 },
                 season,
             )

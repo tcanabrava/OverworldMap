@@ -21,6 +21,17 @@ pub enum Style {
 }
 
 impl Style {
+    /// Every style, in declaration order (`style as usize` indexes it).
+    pub const ALL: [Style; 7] = [
+        Style::OldTown,
+        Style::Urban,
+        Style::Towers,
+        Style::Suburb,
+        Style::Village,
+        Style::Campus,
+        Style::Ruin,
+    ];
+
     pub fn from_id(id: &str) -> Self {
         match id {
             "old_town" => Style::OldTown,
@@ -58,10 +69,14 @@ pub enum Cell {
     Bridge,
     Plaza,
     Yard,
-    Roof { style: Style, shade: Shade, tone: u8 },
+    /// `level` is how built-up the block is, 0 (edge of town) to
+    /// [`Cell::MAX_LEVEL`] (district core). Taller buildings come with it.
+    Roof { style: Style, shade: Shade, tone: u8, level: u8 },
 }
 
 impl Cell {
+    pub const MAX_LEVEL: u8 = 7;
+
     pub fn is_water(self) -> bool {
         matches!(self, Cell::Water(_))
     }

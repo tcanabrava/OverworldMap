@@ -15,7 +15,7 @@ use tmz_terrain::{Season, baked::bake_city, generate};
 
 let map = Map::from(serde_json::from_str::<City>(&json)?);
 
-// 2D: one RGBA pixel per 4 map units.
+// 2D: one RGBA pixel per 3 map units.
 let terrain = generate(&map, 1);
 let pixels = terrain.render(Season::Autumn);
 

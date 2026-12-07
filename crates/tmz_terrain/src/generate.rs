@@ -4,15 +4,22 @@
 //! 1. rivers (with bridges where a road crosses),
 //! 2. roads along the graph edges (streets, avenues, tram, rail),
 //! 3. parks,
-//! 4. city blocks where graph nodes are dense (style from the district),
+//! 4. city blocks where graph nodes are dense,
 //! 5. forested valleys along the rivers,
-//! 6. suburbs at the edge of the city,
-//! 7. countryside: forests and a patchwork of fields.
+//! 6. countryside: forests and a patchwork of fields.
+//!
+//! Built-up land follows a density gradient instead of thresholds, in the
+//! spirit of the urban transect and land-use models (Lechner et al.,
+//! *Procedural Modeling of Land Use in Cities*; Groenewegen et al., 2009).
+//! Each block decides from the influence at its centre whether it is built,
+//! which district's buildings fill it (in proportion to the districts'
+//! influence, so cores stay pure and borders mix), and how intense
+//! it is: few low houses at the edge, full blocks and tall roofs at the core.
 
 use crate::cell::{Cell, Style};
 use crate::geom::{Grid, P, dist2, seg_dist};
 use crate::lots;
-use crate::noise::{fbm, hash, hash01, value};
+use crate::noise::{fbm, hash, hash01, smoothstep, value};
 use tmz_map::{EdgeKind, Map};
 
 /// Map units per semantic texel. The 3D renderer refines building outlines
@@ -162,26 +169,69 @@ fn rasterize_roads(map: &Map, origin: P, width: usize, height: usize) -> Vec<u8>
     roads
 }
 
+/// What the graph nodes around a point contribute.
+struct Influence {
+    /// How built-up the point is (0..1): the strongest node's falloff.
+    density: f32,
+    /// Summed falloff of every nearby node, per style (`style as usize`).
+    weights: [f32; Style::ALL.len()],
+    /// Street grid style and rotation of the strongest node.
+    grid: Style,
+    angle: f32,
+    /// Campus around universities, ruins around squats.
+    special: Option<Style>,
+}
+
+impl Influence {
+    /// A style drawn in proportion to the weights, for `roll` in 0..1. The
+    /// Gaussian falloff keeps district cores nearly pure.
+    fn pick(&self, roll: f32) -> Style {
+        let total: f32 = self.weights.iter().sum();
+        if total <= 0.0 {
+            return self.grid;
+        }
+        let mut left = roll * total;
+        for (style, weight) in Style::ALL.into_iter().zip(self.weights) {
+            left -= weight;
+            if left < 0.0 {
+                return style;
+            }
+        }
+        self.grid
+    }
+}
+
 impl Ctx {
-    /// How built-up `p` is (0..1), the style and grid angle of the node that
-    /// matters most, and any special style (campus, ruin) nearby.
-    fn density(&self, p: P) -> (f32, Style, f32, Option<Style>) {
-        let mut best = (0.0, Style::Urban, 0.0);
-        let mut special = None;
+    fn influence(&self, p: P) -> Influence {
+        let mut influence = Influence {
+            density: 0.0,
+            weights: [0.0; Style::ALL.len()],
+            grid: Style::Urban,
+            angle: 0.0,
+            special: None,
+        };
         for i in self.grid.near(p, 280.0) {
             let n = &self.nodes[i];
             let d2 = dist2(p, n.pos);
             let v = (-d2 / (2.0 * n.sigma * n.sigma)).exp();
-            if v > best.0 {
-                best = (v, n.style, n.angle);
+            influence.weights[n.style as usize] += v;
+            if v > influence.density {
+                influence.density = v;
+                influence.grid = n.style;
+                influence.angle = n.angle;
             }
             if let Some((style, radius)) = n.special
                 && d2 < radius * radius
             {
-                special = Some(style);
+                influence.special = Some(style);
             }
         }
-        (best.0, best.1, best.2, special)
+        influence
+    }
+
+    /// Density with a little noise, so the city edge isn't a perfect circle.
+    fn noisy_density(&self, influence: &Influence, p: P) -> f32 {
+        influence.density + (value(self.seed ^ 11, p[0], p[1], 140.0) - 0.5) * 0.16
     }
 
     fn river_distance(&self, p: P) -> f32 {
@@ -215,28 +265,35 @@ impl Ctx {
             return Cell::Park(tree_variation(seed, x, y, 0.35));
         }
 
-        let (density, style, angle, special) = self.density(p);
-        // A little noise so the city edge isn't a perfect circle.
-        let density = density + (value(seed ^ 11, p[0], p[1], 140.0) - 0.5) * 0.16;
+        let here = self.influence(p);
         // The district's street grid is rotated: work in its coordinates.
-        let (sin, cos) = angle.sin_cos();
-        let (u, v) = ((x as f32 * cos + y as f32 * sin).floor() as i64, (y as f32 * cos - x as f32 * sin).floor() as i64);
-        if let Some(s) = special
-            && density > 0.15
+        let (sin, cos) = here.angle.sin_cos();
+        let (fu, fv) = (x as f32 * cos + y as f32 * sin, y as f32 * cos - x as f32 * sin);
+        let (u, v) = (fu.floor() as i64, fv.floor() as i64);
+        if let Some(s) = here.special
+            && self.noisy_density(&here, p) > 0.15
         {
-            return lots::block(seed, u, v, s, density);
+            return lots::block(seed, u, v, s, s, 1.0);
         }
-        if density > 0.42 {
-            return lots::block(seed, u, v, style, density);
+        // Decide per block, from its centre, so every block is whole.
+        let (w, h) = lots::block_size(here.grid);
+        let (bx, by) = (u.div_euclid(w), v.div_euclid(h));
+        let (du, dv) = ((bx * w) as f32 + w as f32 * 0.5 - fu, (by * h) as f32 + h as f32 * 0.5 - fv);
+        let centre = [p[0] + (du * cos - dv * sin) * TEXEL, p[1] + (du * sin + dv * cos) * TEXEL];
+        let block = self.influence(centre);
+        let density = self.noisy_density(&block, centre);
+        let key = seed ^ (here.grid as u64 + 1).wrapping_mul(0x9E37_79B9);
+        if hash01(key ^ 37, bx, by) < smoothstep(0.2, 0.46, density) {
+            let style = block.pick(hash01(key ^ 41, bx, by));
+            // A block borrowed from a neighbouring district is only as
+            // intense as that district's influence here: no lone towers.
+            let own = density.min(block.weights[style as usize]);
+            let intensity = smoothstep(0.2, 0.9, own);
+            return lots::block(seed, u, v, here.grid, style, intensity);
         }
         // Luxembourg's valleys are steep and wooded.
         if river < 95.0 && fbm(seed ^ 5, p[0], p[1], 60.0) < 0.78 {
             return Cell::Forest(tree_variation(seed, x, y, 1.0));
-        }
-        if density > 0.28
-            && let Some(c) = lots::fringe(seed, u, v, density)
-        {
-            return c;
         }
         self.countryside(x, y, p)
     }
