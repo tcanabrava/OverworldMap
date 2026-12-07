@@ -1,5 +1,5 @@
 //! Build-time city assets. No generation or triangulation is needed to load them.
-use crate::{Cell, Season, Shade, Style, cell_color, generate};
+use crate::{Cell, Season, Shade, Style, cell_color};
 use tmz_map::Map;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -7,6 +7,9 @@ use std::{
 };
 
 pub const CITY_SEED: u64 = 1867;
+/// Palette entry of window panes in building meshes. Hosts can light them
+/// at night.
+pub const WINDOW_PALETTE: u8 = crate::massing::WINDOW_PALETTE;
 // Keep batch bounds local so camera and shadow frusta can reject entire neighborhoods.
 const GEOMETRY_TILE_SIZE: f32 = 512.;
 const GEOMETRY_BATCH_LIMIT: usize = 512;
@@ -110,23 +113,15 @@ pub fn bake_city_with_positions(
     real: Option<&crate::real::RealCity>,
     positions: &std::collections::BTreeMap<String, [f32; 2]>,
 ) -> Vec<u8> {
-    let terrain = match real {
-        Some(real) => real.terrain(),
-        None => generate(map, CITY_SEED),
+    // Procedural buildings come as shapes (`massing`); real ones as
+    // footprints to extrude.
+    let (terrain, massings) = match real {
+        Some(real) => (real.terrain(), Vec::new()),
+        None => crate::generate_city(map, CITY_SEED),
     };
     let buildings: Vec<_> = match real {
         Some(real) => real.footprints(),
-        None => terrain
-            .building_footprints(CITY_SEED)
-            .into_iter()
-            .map(|building| {
-                let Cell::Roof { style, tone, .. } = terrain.cells[building.sample] else {
-                    unreachable!()
-                };
-                let palette = (style as u8 * 4 + tone % 4) * 2;
-                (building, palette)
-            })
-            .collect(),
+        None => massings.iter().map(|m| (m.footprint(0), m.palette)).collect(),
     };
     let elevation = |p| real.map_or(0., |real| real.elevation(p));
     let foundation = |building: &crate::BuildingFootprint| {
@@ -235,9 +230,9 @@ pub fn bake_city_with_positions(
             .collect(),
     };
     let mut building_tiles: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for entry in &buildings {
+    for (index, entry) in buildings.iter().enumerate() {
         let tile = geometry_tile(entry.0.rings.iter().flatten().copied());
-        building_tiles.entry(tile).or_default().push(entry);
+        building_tiles.entry(tile).or_default().push((index, entry));
     }
     // Place each elevation piece in the tile containing its midpoint.
     // Real road ends share a junction patch. Free ends keep their rounded caps.
@@ -330,8 +325,13 @@ pub fn bake_city_with_positions(
     {
         let mut vertices = Vec::new();
         let mut spans = Vec::new();
-        for &(building, palette) in batch {
+        for &(index, (building, palette)) in batch {
             let start = vertices.len() as u32;
+            if let Some(massing) = massings.get(index) {
+                massing.mesh(&|p: [f32; 2]| elevation([p[0], -p[1]]), &mut vertices);
+                spans.push((start, vertices.len() as u32));
+                continue;
+            }
             let palette = *palette;
             let base = foundation(building);
             for triangle in crate::footprint::building_roof_triangles(
@@ -684,7 +684,7 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
             mesh.normals
                 .push([reader.f32()?, reader.f32()?, reader.f32()?]);
             let index = reader.take(1)?[0];
-            if index >= 57 {
+            if index > WINDOW_PALETTE {
                 return Err("invalid baked material".into());
             }
             mesh.palette.push(index);
@@ -790,6 +790,13 @@ pub fn building_palette(season: Season) -> Vec<[f32; 4]> {
     }
     let gray = linear(104);
     colors.push([gray, gray, gray, 1.0]);
+    debug_assert_eq!(colors.len(), usize::from(crate::massing::WALL_PALETTE));
+    for rgb in crate::massing::Wall::COLORS {
+        let [r, g, b] = rgb.map(linear);
+        colors.push([r, g, b, 1.0]);
+    }
+    // Window glass: dark by day; the view lights it at night.
+    colors.push([linear(46), linear(56), linear(66), 1.0]);
     colors
 }
 fn write_u32(out: &mut Vec<u8>, value: u32) {
@@ -825,7 +832,7 @@ mod tests {
     fn baked_assets_preserve_ground_geometry_and_seasons() {
         let map = crate::fixtures::map();
         let map = &map;
-        let terrain = generate(map, CITY_SEED);
+        let (terrain, massings) = crate::generate_city(map, CITY_SEED);
         let bytes = bake_city(map);
         let mut previous_positions = None;
         for season in SEASONS {
@@ -841,7 +848,7 @@ mod tests {
                     .iter()
                     .map(|mesh| mesh.buildings.len())
                     .sum::<usize>(),
-                terrain.building_footprints(CITY_SEED).len()
+                massings.len()
             );
             let positions: Vec<_> = city
                 .meshes
@@ -862,7 +869,7 @@ mod tests {
                     mesh.indices.iter().map(|&i| i as usize).collect()
                 };
                 assert_eq!(triangles.len() % 3, 0);
-                if mesh.palette.first().is_some_and(|p| *p < 56) {
+                if mesh.indices.is_empty() {
                     assert!(mesh.buildings.len() <= GEOMETRY_BATCH_LIMIT);
                     let mut tiles = mesh.buildings.iter().map(|&(start, end)| {
                         geometry_tile(

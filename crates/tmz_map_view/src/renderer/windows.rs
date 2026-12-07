@@ -3,7 +3,7 @@ use super::building_fade::RouteBuildings;
 use super::{CityTerrain, MapLighting};
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
-use tmz_terrain::baked::BakedMesh;
+use tmz_terrain::baked::{BakedMesh, WINDOW_PALETTE};
 use std::time::{Duration, Instant};
 
 #[derive(Component)]
@@ -63,6 +63,11 @@ fn mesh(buildings: &BakedMesh) -> Option<Mesh> {
     let mut normals = Vec::new();
     let mut indices = Vec::new();
     for &(start, end) in &buildings.buildings {
+        let range = start as usize..end as usize;
+        if buildings.palette[range.clone()].contains(&WINDOW_PALETTE) {
+            lit_panes(buildings, range, &mut positions, &mut normals, &mut indices);
+            continue;
+        }
         let mut walls: [Option<(f32, Vec3, Vec3, Vec3, Vec3)>; 4] = [None; 4];
         let range = start as usize..end as usize;
         let triangles = buildings.positions[range.clone()].chunks_exact(3);
@@ -117,6 +122,45 @@ fn mesh(buildings: &BakedMesh) -> Option<Mesh> {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_indices(bevy::mesh::Indices::U32(indices));
     Some(mesh)
+}
+
+/// Baked window panes, about half of them lit, a hair in front of the glass.
+fn lit_panes(
+    buildings: &BakedMesh,
+    range: std::ops::Range<usize>,
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    indices: &mut Vec<u32>,
+) {
+    // Panes are quads: two triangles in a row with the window palette.
+    let mut i = range.start;
+    while i + 6 <= range.end {
+        if buildings.palette[i] != WINDOW_PALETTE {
+            i += 3;
+            continue;
+        }
+        let quad = &buildings.positions[i..i + 6];
+        i += 6;
+        let centre = quad.iter().fold(Vec3::ZERO, |sum, p| sum + Vec3::from(*p)) / 6.0;
+        let bits = (centre * 8.0).as_ivec3();
+        let hash = (bits.x as u32).wrapping_mul(0x9E37_79B1)
+            ^ (bits.y as u32).wrapping_mul(0x85EB_CA77)
+            ^ (bits.z as u32).wrapping_mul(0xC2B2_AE3D);
+        if hash.wrapping_mul(0x2545_F491) >> 28 >= 12 {
+            continue;
+        }
+        let normal = Vec3::from(buildings.normals[i - 6]);
+        // Small panes glow a little wider, or they vanish at map distance.
+        let width = quad.iter().map(|p| (Vec3::from(*p) - centre).length()).fold(0.0, f32::max);
+        let grow = if width < 2.0 { 1.7 } else { 1.0 };
+        let first = positions.len() as u32;
+        for p in quad {
+            let p = centre + (Vec3::from(*p) - centre) * grow;
+            positions.push((p + normal * 0.04).to_array());
+            normals.push(normal.to_array());
+        }
+        indices.extend(first..first + 6);
+    }
 }
 
 pub(crate) fn update_visibility(

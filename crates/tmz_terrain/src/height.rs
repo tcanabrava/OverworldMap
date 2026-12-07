@@ -1,6 +1,23 @@
 //! CityGen-style instance-conditioned height synthesis over the semantic field.
 use crate::{Cell, Style, Terrain};
 
+/// Wall height of one building, from its style, its roof level and a
+/// variation in 0..1.
+pub(crate) fn instance_height(style: Style, level: u8, variation: f32) -> f32 {
+    let (base, range) = match style {
+        Style::Towers => (30.0, 90.0),
+        Style::Urban => (12.0, 18.0),
+        Style::OldTown => (9.0, 12.0),
+        Style::Campus => (9.0, 9.0),
+        Style::Ruin => (3.0, 6.0),
+        _ => (4.0, 5.0),
+    };
+    // Buildings shrink smoothly from the district core to its edge,
+    // so neighbouring styles meet at similar heights.
+    let k = 0.4 + 0.6 * f32::from(level.min(Cell::MAX_LEVEL)) / f32::from(Cell::MAX_LEVEL);
+    (base * k).max(3.0) + (variation * range * k / 3.0).floor() * 3.0
+}
+
 impl Terrain {
     /// Heights in map units. Connected roofs of the same style and tone form
     /// an instance; all its texels receive the same deterministic height.
@@ -19,18 +36,7 @@ impl Terrain {
                 (start % self.width) as i64,
                 (start / self.width) as i64,
             );
-            let (base, range) = match style {
-                Style::Towers => (30.0, 90.0),
-                Style::Urban => (12.0, 18.0),
-                Style::OldTown => (9.0, 12.0),
-                Style::Campus => (9.0, 9.0),
-                Style::Ruin => (3.0, 6.0),
-                _ => (4.0, 5.0),
-            };
-            // Buildings shrink smoothly from the district core to its edge,
-            // so neighbouring styles meet at similar heights.
-            let k = 0.4 + 0.6 * f32::from(level.min(Cell::MAX_LEVEL)) / f32::from(Cell::MAX_LEVEL);
-            let height = (base * k).max(3.0) + (variation * range * k / 3.0).floor() * 3.0;
+            let height = instance_height(style, level, variation);
             let mut stack = vec![start];
             seen[start] = true;
             while let Some(i) = stack.pop() {

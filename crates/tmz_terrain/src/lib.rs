@@ -31,6 +31,7 @@ mod generate;
 mod geom;
 mod height;
 mod lots;
+mod massing;
 mod noise;
 pub mod real;
 mod render;
@@ -41,6 +42,7 @@ pub mod street_routes;
 pub use cell::{Cell, Shade, Style};
 pub use footprint::{BuildingFootprint, roof_triangles};
 pub use generate::{Terrain, generate};
+pub(crate) use generate::generate_city;
 pub use render::{Season, Surface, cell_color};
 
 pub mod water;

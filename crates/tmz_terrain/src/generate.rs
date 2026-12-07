@@ -23,6 +23,7 @@
 use crate::cell::{Cell, Style};
 use crate::geom::{Grid, P, dist2, seg_dist};
 use crate::lots::{self, Lot};
+use crate::massing::Massing;
 use crate::street_grid::{Frame, StreetGrid};
 use std::collections::HashMap;
 use crate::noise::{fbm, hash, hash01, smoothstep, value};
@@ -125,6 +126,11 @@ impl Guide {
 
 /// Builds the terrain for a map. Deterministic for a given `seed`.
 pub fn generate(map: &Map, seed: u64) -> Terrain {
+    generate_city(map, seed).0
+}
+
+/// The terrain and its buildings as 3D shapes.
+pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>) {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for n in &map.nodes {
         for k in 0..2 {
@@ -210,15 +216,81 @@ pub fn generate(map: &Map, seed: u64) -> Terrain {
         .map(|(id, (x, y, n))| (id, ctx.plan(id, to_map((x / f64::from(n)) as f32, (y / f64::from(n)) as f32))))
         .collect();
     let mut cells = Vec::with_capacity(width * height);
+    // Which building each roof texel belongs to.
+    let mut owners = vec![u32::MAX; width * height];
+    let mut keys: HashMap<(i64, i64, u8), u32> = HashMap::new();
     for y in 0..height {
         for x in 0..width {
             let i = y * width + x;
             let lot = lots[i];
             let p = to_map(x as f32 + 0.5, y as f32 + 0.5);
-            cells.push(ctx.classify(p, roads[i], lot, &plans[&(lot.bx, lot.by)]));
+            let (cell, part) = ctx.classify(p, roads[i], lot, &plans[&(lot.bx, lot.by)]);
+            if let Some(part) = part {
+                let next = keys.len() as u32;
+                owners[i] = *keys.entry((lot.bx, lot.by, part)).or_insert(next);
+            }
+            cells.push(cell);
         }
     }
-    Terrain { origin, texel: TEXEL, width, height, cells }
+    let terrain = Terrain { origin, texel: TEXEL, width, height, cells };
+    let buildings = massings(&terrain, &owners, &streets, seed);
+    (terrain, buildings)
+}
+
+/// One building per connected group of texels with the same owner (a road
+/// can cut a building in two), lined up with the street grid there.
+fn massings(terrain: &Terrain, owners: &[u32], streets: &StreetGrid, seed: u64) -> Vec<Massing> {
+    let (width, height) = (terrain.width, terrain.height);
+    let mut seen = vec![false; owners.len()];
+    let mut buildings = Vec::new();
+    for start in 0..owners.len() {
+        if seen[start] || owners[start] == u32::MAX {
+            continue;
+        }
+        let owner = owners[start];
+        let Cell::Roof { style, tone, level, .. } = terrain.cells[start] else {
+            continue;
+        };
+        seen[start] = true;
+        let mut group = vec![start];
+        let mut cursor = 0;
+        while cursor < group.len() {
+            let i = group[cursor];
+            cursor += 1;
+            let (x, y) = (i % width, i / width);
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if nx < width && ny < height {
+                    let j = ny * width + nx;
+                    if !seen[j] && owners[j] == owner && terrain.cells[j].is_roof() {
+                        seen[j] = true;
+                        group.push(j);
+                    }
+                }
+            }
+        }
+        let texel = |i: usize| [(i % width) as f32 + 0.5, (i / width) as f32 + 0.5];
+        let (sx, sy) = group.iter().map(|&i| texel(i)).fold((0.0, 0.0), |(a, b), p| (a + p[0], b + p[1]));
+        let (cx, cy) = (sx / group.len() as f32, sy / group.len() as f32);
+        // Across the streets of constant u: the grid's local direction.
+        let (ul, _) = streets.at(cx - 1.0, cy);
+        let (ur, _) = streets.at(cx + 1.0, cy);
+        let (uu, _) = streets.at(cx, cy - 1.0);
+        let (ud, _) = streets.at(cx, cy + 1.0);
+        let axis = [ur - ul, ud - uu];
+        let axis = if axis[0].hypot(axis[1]) > 1e-6 { axis } else { [1.0, 0.0] };
+        let id = hash(seed ^ 0xB11D, owner as i64, start as i64);
+        let eave = crate::height::instance_height(style, level, hash01(seed ^ 0xB11D, owner as i64, 0));
+        let points: Vec<P> = group
+            .iter()
+            .map(|&i| {
+                let [x, y] = texel(i);
+                [terrain.origin[0] + x * terrain.texel, terrain.origin[1] + y * terrain.texel]
+            })
+            .collect();
+        let massing = Massing::new(&points, axis, terrain.texel, style, tone, eave, id);
+        buildings.push(massing);
+    }
+    buildings
 }
 
 /// Road codes per texel: 0 none, 1 street, 2 avenue, 3 tram, 4 rail.
@@ -401,35 +473,35 @@ impl Ctx {
             .fold(0.0, f32::max)
     }
 
-    fn classify(&self, p: P, road: u8, lot: Lot, plan: &Plan) -> Cell {
+    /// The texel's cell and, for roofs, which building of the block it is.
+    fn classify(&self, p: P, road: u8, lot: Lot, plan: &Plan) -> (Cell, Option<u8>) {
         let seed = self.seed;
         let (x, y) = (lot.x, lot.y);
         let river = self.river_distance(p);
         if river < 7.0 {
-            return if road > 0 { Cell::Bridge } else { Cell::Water((hash(seed, x, y) % 3) as u8) };
+            let cell = if road > 0 { Cell::Bridge } else { Cell::Water((hash(seed, x, y) % 3) as u8) };
+            return (cell, None);
         }
-        match road {
-            1 => return Cell::Street,
-            2 => return Cell::Avenue,
-            3 => return Cell::Tram,
-            4 => return Cell::Rail { tie: (x + y) % 3 == 0 },
-            _ => {}
+        let cell = match road {
+            1 => Some(Cell::Street),
+            2 => Some(Cell::Avenue),
+            3 => Some(Cell::Tram),
+            4 => Some(Cell::Rail { tie: (x + y) % 3 == 0 }),
+            _ if river < 11.0 => Some(Cell::Bank),
+            _ if Self::in_area(&self.parks, p) > 0.0 => Some(Cell::Park(tree_variation(seed, x, y, 0.35))),
+            _ => None,
+        };
+        if let Some(cell) = cell {
+            return (cell, None);
         }
-        if river < 11.0 {
-            return Cell::Bank;
-        }
-        if Self::in_area(&self.parks, p) > 0.0 {
-            return Cell::Park(tree_variation(seed, x, y, 0.35));
-        }
-
         if plan.built {
             return lots::block(seed, lot, plan.grid, plan.style, plan.intensity);
         }
         // Luxembourg's valleys are steep and wooded.
         if river < 95.0 && fbm(seed ^ 5, p[0], p[1], 60.0) < 0.78 {
-            return Cell::Forest(tree_variation(seed, x, y, 1.0));
+            return (Cell::Forest(tree_variation(seed, x, y, 1.0)), None);
         }
-        self.countryside(x, y, p)
+        (self.countryside(x, y, p), None)
     }
 
     fn countryside(&self, x: i64, y: i64, p: P) -> Cell {
