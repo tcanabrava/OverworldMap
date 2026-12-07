@@ -34,6 +34,7 @@ mod lots;
 mod noise;
 pub mod real;
 mod render;
+mod street_grid;
 pub mod roads;
 pub mod street_routes;
 

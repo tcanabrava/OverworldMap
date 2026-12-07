@@ -18,7 +18,9 @@
 
 use crate::cell::{Cell, Style};
 use crate::geom::{Grid, P, dist2, seg_dist};
-use crate::lots;
+use crate::lots::{self, Lot};
+use crate::street_grid::{Frame, StreetGrid};
+use std::collections::HashMap;
 use crate::noise::{fbm, hash, hash01, smoothstep, value};
 use tmz_map::{EdgeKind, Map};
 
@@ -132,11 +134,33 @@ pub fn generate(map: &Map, seed: u64) -> Terrain {
     };
 
     let roads = rasterize_roads(map, origin, width, height);
+    let to_map = |x: f32, y: f32| [origin[0] + x * TEXEL, origin[1] + y * TEXEL];
+    let streets = StreetGrid::solve(width, height, |x, y| ctx.frame(to_map(x, y)));
+    // Every texel's place in the street grid, and each block's centre.
+    let mut lots = Vec::with_capacity(width * height);
+    let mut centres: HashMap<(i64, i64), (f64, f64, u32)> = HashMap::new();
+    for y in 0..height {
+        for x in 0..width {
+            let lot = streets.lot(x, y);
+            let centre = centres.entry((lot.bx, lot.by)).or_default();
+            centre.0 += x as f64 + 0.5;
+            centre.1 += y as f64 + 0.5;
+            centre.2 += 1;
+            lots.push(lot);
+        }
+    }
+    // Each block decides once, from its centre, so every block is whole.
+    let plans: HashMap<(i64, i64), Plan> = centres
+        .into_iter()
+        .map(|(id, (x, y, n))| (id, ctx.plan(id, to_map((x / f64::from(n)) as f32, (y / f64::from(n)) as f32))))
+        .collect();
     let mut cells = Vec::with_capacity(width * height);
     for y in 0..height {
         for x in 0..width {
-            let p = [origin[0] + (x as f32 + 0.5) * TEXEL, origin[1] + (y as f32 + 0.5) * TEXEL];
-            cells.push(ctx.classify(x as i64, y as i64, p, roads[y * width + x]));
+            let i = y * width + x;
+            let lot = lots[i];
+            let p = to_map(x as f32 + 0.5, y as f32 + 0.5);
+            cells.push(ctx.classify(p, roads[i], lot, &plans[&(lot.bx, lot.by)]));
         }
     }
     Terrain { origin, texel: TEXEL, width, height, cells }
@@ -167,6 +191,16 @@ fn rasterize_roads(map: &Map, origin: P, width: usize, height: usize) -> Vec<u8>
         }
     }
     roads
+}
+
+/// What one block will be, decided at its centre.
+struct Plan {
+    built: bool,
+    /// Street pattern (suburbs skip every second cross street).
+    grid: Style,
+    /// Whose buildings fill it.
+    style: Style,
+    intensity: f32,
 }
 
 /// What the graph nodes around a point contribute.
@@ -229,6 +263,56 @@ impl Ctx {
         influence
     }
 
+    /// The street grid the districts around `p` want: their rotations and
+    /// block sizes, blended a little beyond the reach of their buildings so
+    /// the grid turns gradually between districts but keeps each core's own.
+    fn frame(&self, p: P) -> Frame {
+        // A faint default keeps the field defined in open country.
+        let (default_w, default_h) = lots::block_size(Style::Urban);
+        let mut total = 1e-6;
+        let mut frame = Frame { angle: 0.0, width: default_w as f32 * total, height: default_h as f32 * total, stiffness: 0.0 };
+        let mut strongest = 0.0f32;
+        for i in self.grid.near(p, 640.0) {
+            let n = &self.nodes[i];
+            let reach = 1.3 * n.sigma;
+            let v = (-dist2(p, n.pos) / (2.0 * reach * reach)).exp();
+            let (w, h) = lots::block_size(n.style);
+            total += v;
+            strongest = strongest.max(v);
+            frame.angle += v * n.angle;
+            frame.width += v * w as f32;
+            frame.height += v * h as f32;
+        }
+        Frame {
+            angle: frame.angle / total,
+            width: frame.width / total,
+            height: frame.height / total,
+            // Firm where one district dominates, soft between and outside.
+            stiffness: 0.005 + strongest.powi(4),
+        }
+    }
+
+    fn plan(&self, (bx, by): (i64, i64), centre: P) -> Plan {
+        let seed = self.seed;
+        let block = self.influence(centre);
+        let density = self.noisy_density(&block, centre);
+        if let Some(special) = block.special
+            && density > 0.15
+        {
+            return Plan { built: true, grid: special, style: special, intensity: 1.0 };
+        }
+        let style = block.pick(hash01(seed ^ 41, bx, by));
+        // A block borrowed from a neighbouring district is only as
+        // intense as that district's influence here: no lone towers.
+        let own = density.min(block.weights[style as usize]);
+        Plan {
+            built: hash01(seed ^ 37, bx, by) < smoothstep(0.2, 0.46, density),
+            grid: block.grid,
+            style,
+            intensity: smoothstep(0.2, 0.9, own),
+        }
+    }
+
     /// Density with a little noise, so the city edge isn't a perfect circle.
     fn noisy_density(&self, influence: &Influence, p: P) -> f32 {
         influence.density + (value(self.seed ^ 11, p[0], p[1], 140.0) - 0.5) * 0.16
@@ -245,8 +329,9 @@ impl Ctx {
             .fold(0.0, f32::max)
     }
 
-    fn classify(&self, x: i64, y: i64, p: P, road: u8) -> Cell {
+    fn classify(&self, p: P, road: u8, lot: Lot, plan: &Plan) -> Cell {
         let seed = self.seed;
+        let (x, y) = (lot.x, lot.y);
         let river = self.river_distance(p);
         if river < 7.0 {
             return if road > 0 { Cell::Bridge } else { Cell::Water((hash(seed, x, y) % 3) as u8) };
@@ -265,31 +350,8 @@ impl Ctx {
             return Cell::Park(tree_variation(seed, x, y, 0.35));
         }
 
-        let here = self.influence(p);
-        // The district's street grid is rotated: work in its coordinates.
-        let (sin, cos) = here.angle.sin_cos();
-        let (fu, fv) = (x as f32 * cos + y as f32 * sin, y as f32 * cos - x as f32 * sin);
-        let (u, v) = (fu.floor() as i64, fv.floor() as i64);
-        if let Some(s) = here.special
-            && self.noisy_density(&here, p) > 0.15
-        {
-            return lots::block(seed, u, v, s, s, 1.0);
-        }
-        // Decide per block, from its centre, so every block is whole.
-        let (w, h) = lots::block_size(here.grid);
-        let (bx, by) = (u.div_euclid(w), v.div_euclid(h));
-        let (du, dv) = ((bx * w) as f32 + w as f32 * 0.5 - fu, (by * h) as f32 + h as f32 * 0.5 - fv);
-        let centre = [p[0] + (du * cos - dv * sin) * TEXEL, p[1] + (du * sin + dv * cos) * TEXEL];
-        let block = self.influence(centre);
-        let density = self.noisy_density(&block, centre);
-        let key = seed ^ (here.grid as u64 + 1).wrapping_mul(0x9E37_79B9);
-        if hash01(key ^ 37, bx, by) < smoothstep(0.2, 0.46, density) {
-            let style = block.pick(hash01(key ^ 41, bx, by));
-            // A block borrowed from a neighbouring district is only as
-            // intense as that district's influence here: no lone towers.
-            let own = density.min(block.weights[style as usize]);
-            let intensity = smoothstep(0.2, 0.9, own);
-            return lots::block(seed, u, v, here.grid, style, intensity);
+        if plan.built {
+            return lots::block(seed, lot, plan.grid, plan.style, plan.intensity);
         }
         // Luxembourg's valleys are steep and wooded.
         if river < 95.0 && fbm(seed ^ 5, p[0], p[1], 60.0) < 0.78 {
@@ -367,3 +429,4 @@ mod tests {
         assert!(generate(&m, 5).cells == generate(&m, 5).cells);
     }
 }
+

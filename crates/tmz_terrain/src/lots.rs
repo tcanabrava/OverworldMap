@@ -1,11 +1,27 @@
 //! City blocks: a street grid, and each block filled according to its style.
 //!
-//! Coordinates here are texels in the district's (rotated) grid. The grid
-//! comes from the strongest district; what fills a block can come from a
-//! neighbouring one, and thins out to detached houses where the city does.
+//! Blocks come from the street grid (see `street_grid`) and can be
+//! slightly curved; inside one, `lx`/`ly` count texels from its streets.
+//! What fills a block can come from a neighbouring district, and thins out
+//! to detached houses where the city does.
 
 use crate::cell::{Cell, Shade, Style};
 use crate::noise::{hash, hash01, smoothstep};
+
+/// Where a texel sits: its block, its position inside the block (texels
+/// from the block's top/left street) and the block's size in texels.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lot {
+    pub bx: i64,
+    pub by: i64,
+    pub lx: i64,
+    pub ly: i64,
+    pub w: i64,
+    pub h: i64,
+    /// The texel itself, for per-texel variation.
+    pub x: i64,
+    pub y: i64,
+}
 
 /// Block size in texels (including the street on its top/left edge).
 pub(crate) fn block_size(style: Style) -> (i64, i64) {
@@ -51,21 +67,19 @@ fn r(x0: i64, y0: i64, x1: i64, y1: i64) -> Rect {
     Rect { x0, y0, x1, y1 }
 }
 
-/// The texel at (`u`, `v`) of a block on `grid`'s street grid, filled with
+/// The texel at `lot` of a block in `grid`'s street pattern, filled with
 /// `style` buildings. `intensity` (0..1) is how built-up the block is: it
 /// sets how many buildings stand there and, through the roof level, how tall.
-pub(crate) fn block(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) -> Cell {
+pub(crate) fn block(seed: u64, lot: Lot, grid: Style, style: Style, intensity: f32) -> Cell {
     let level = (intensity.clamp(0.0, 1.0) * f32::from(Cell::MAX_LEVEL)).round() as u8;
-    match fill(seed, u, v, grid, style, intensity) {
+    match fill(seed, lot, grid, style, intensity) {
         Cell::Roof { style, shade, tone, .. } => Cell::Roof { style, shade, tone, level },
         cell => cell,
     }
 }
 
-fn fill(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) -> Cell {
-    let (w, h) = block_size(grid);
-    let (lx, ly) = (u.rem_euclid(w), v.rem_euclid(h));
-    let (bx, by) = (u.div_euclid(w), v.div_euclid(h));
+fn fill(seed: u64, lot: Lot, grid: Style, style: Style, intensity: f32) -> Cell {
+    let Lot { bx, by, lx, ly, w, h, x: u, y: v } = lot;
     let suburban = matches!(grid, Style::Suburb | Style::Village);
     // Suburbs only get a cross street every second block: longer blocks.
     if lx == 0 || (ly == 0 && (!suburban || by % 2 == 0)) {
@@ -75,7 +89,7 @@ fn fill(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) ->
     // houses with that district's roofs instead of its full block type.
     let compact = !matches!(style, Style::Suburb | Style::Village | Style::Campus | Style::Ruin);
     if compact && hash01(seed ^ 43, bx, by) >= smoothstep(0.12, 0.45, intensity) {
-        return house(seed, u, v, (w, h), style, intensity);
+        return house(seed, lot, style, intensity);
     }
     let hs = hash(seed ^ ((style as u64 + 1) * 7919), bx, by);
     let tone = ((hs >> 8) % 4) as u8;
@@ -142,15 +156,15 @@ fn fill(seed: u64, u: i64, v: i64, grid: Style, style: Style, intensity: f32) ->
             Some(c) => c,
             None => Cell::Meadow(1),
         },
-        Style::Suburb | Style::Village => house(seed, u, v, (w, h), style, intensity),
+        Style::Suburb | Style::Village => house(seed, lot, style, intensity),
     }
 }
 
 /// Two detached houses per block with gardens; fewer as intensity drops.
-fn house(seed: u64, u: i64, v: i64, (w, h): (i64, i64), style: Style, intensity: f32) -> Cell {
-    let (lx, ly) = (u.rem_euclid(w), v.rem_euclid(h));
+fn house(seed: u64, lot: Lot, style: Style, intensity: f32) -> Cell {
+    let Lot { lx, ly, w, h, x: u, y: v, .. } = lot;
     let slot = if lx < w / 2 { 0 } else { 1 };
-    let (bx, by) = (u.div_euclid(w) * 2 + slot, v.div_euclid(h));
+    let (bx, by) = (lot.bx * 2 + slot, lot.by);
     let hs = hash(seed ^ 0x5EED, bx, by);
     let built = hash01(seed ^ 29, bx, by) < (0.3 + 0.9 * intensity).min(0.95);
     if built {
