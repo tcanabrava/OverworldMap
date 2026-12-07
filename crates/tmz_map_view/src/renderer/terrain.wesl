@@ -15,7 +15,7 @@ struct Terrain { detail: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var field_table: texture_2d<f32>;
 // hedge.w: map units per ground texel; track.w: 1 when fields are baked.
 // lattice.x: ground texels per street-grid lattice step.
-struct FieldColors { hedge: vec4<f32>, track: vec4<f32>, lattice: vec4<f32> }
+struct FieldColors { hedge: vec4<f32>, track: vec4<f32>, lattice: vec4<f32>, yard: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> field_colors: FieldColors;
 
 const HEDGE: u32 = 1u;
@@ -23,6 +23,10 @@ const TRACK_U: u32 = 2u;
 const TRACK_V: u32 = 4u;
 const FURROWS: u32 = 8u;
 const FURROWS_ALONG_U: u32 = 16u;
+const FARM: u32 = 32u;
+// The farmyard: map units from the field's u0 and v0 edges (texels 2..15
+// and 2..12 of 3 units, as tmz_terrain's farmstead lays it out).
+const FARMYARD: vec4<f32> = vec4<f32>(6.0, 45.0, 6.0, 36.0);
 const TABLE_WIDTH: u32 = 2048u;
 // Widths in map units, measured into the field from its edge.
 const HEDGE_WIDTH: f32 = 2.4;
@@ -243,6 +247,12 @@ fn fields(uv: vec2<f32>, b_in: Blend, footprint: f32) -> Fields {
         let hedge = band(min(du, dv), HEDGE_WIDTH, footprint);
         color = mix(color, field_colors.hedge.rgb, hedge);
         if hedge > 0.5 { out.b.kinds = vec4<u32>(TREES); }
+    }
+    if (flags & FARM) != 0u {
+        let yard = (1.0 - band(du, FARMYARD.x, footprint)) * band(du, FARMYARD.y, footprint)
+            * (1.0 - band(dv, FARMYARD.z, footprint)) * band(dv, FARMYARD.w, footprint);
+        color = mix(color, field_colors.yard.rgb, yard);
+        if yard > 0.5 { out.b.kinds = vec4<u32>(PAVED); }
     }
     var track = 0.0;
     if (flags & TRACK_U) != 0u { track = max(track, band(du, TRACK_WIDTH, footprint)); }

@@ -164,6 +164,10 @@ impl FieldShape {
     pub const FURROWS: u32 = 8;
     /// Furrows run along `u` (bands of constant `v`).
     pub const FURROWS_ALONG_U: u32 = 16;
+    /// A farmstead in the corner: its yard spans texels 2..15 from the `u0`
+    /// edge and 2..12 from the `v0` edge (see `farmstead`; the view draws
+    /// it from the same numbers).
+    pub const FARM: u32 = 32;
 }
 
 /// A classified texel: its cell, which building it belongs to, and which
@@ -652,7 +656,8 @@ impl Ctx {
         shape.flags |= if track_u { FieldShape::TRACK_U } else { 0 } | if track_v { FieldShape::TRACK_V } else { 0 };
         let wild = self.wild(p);
         let woods = land.woods.get(&field.id).copied().unwrap_or(wild);
-        let wooded = woods > 0.63 || roll(2) < 0.03 + 0.08 * field.remote;
+        // Woods take whole fields: their edges are field edges.
+        let wooded = woods > 0.66 || roll(2) < 0.03 + 0.08 * field.remote;
         let hedged = !wooded && roll(1) < 0.8 - 0.35 * field.remote;
         if hedged {
             shape.flags |= FieldShape::HEDGE;
@@ -674,6 +679,10 @@ impl Ctx {
             shape.flags |= FieldShape::FURROWS | if size.0 >= size.1 { FieldShape::FURROWS_ALONG_U } else { 0 };
             Cell::Field { crop: (roll(5) * 4.0) as u8 % 4, stripe: false }
         };
+        let farm = !wooded && field.remote > 0.2 && size.0 >= 18.0 && size.1 >= 14.0 && roll(6) < 0.2;
+        if farm {
+            shape.flags |= FieldShape::FARM;
+        }
         let drawn = |cell: Cell| Texel { cell, building: None, field: Some((field.id, plain, shape)) };
         if (du < 1.0 && track_u) || (dv < 1.0 && track_v) {
             return drawn(Cell::Track);
@@ -681,19 +690,11 @@ impl Ctx {
         if wooded {
             return drawn(tree);
         }
-        if wild > 0.74 {
-            return tree.into();
-        }
         if hedged && (du < 1.0 || dv < 1.0) {
             return drawn(if hash01(seed ^ 53, x, y) < 0.12 { tree } else { Cell::Hedge });
         }
-        if field.remote > 0.2
-            && size.0 >= 18.0
-            && size.1 >= 14.0
-            && roll(6) < 0.2
-            && let Some((cell, building)) = farmstead(seed, field.id, du, dv)
-        {
-            return Texel { cell, building, field: None };
+        if farm && let Some((cell, building)) = farmstead(seed, field.id, du, dv) {
+            return Texel { cell, building, field: Some((field.id, plain, shape)) };
         }
         match plain {
             Cell::Field { crop, .. } => {

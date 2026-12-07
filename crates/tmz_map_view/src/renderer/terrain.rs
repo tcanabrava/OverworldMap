@@ -47,9 +47,10 @@ pub struct TerrainExtension {
     #[texture(105, sample_type = "float", filterable = false)]
     pub field_table: Handle<Image>,
     /// Linear hedge colour (w: map units per ground texel), track colour
-    /// (w: 1 when there are fields), and x: ground texels per lattice step.
+    /// (w: 1 when there are fields), x: ground texels per lattice step, and
+    /// the farmyard colour.
     #[uniform(106)]
-    pub field_colors: [Vec4; 3],
+    pub field_colors: [Vec4; 4],
 }
 
 /// GPU images for a city's fields, or 1 x 1 stand-ins without any.
@@ -154,6 +155,7 @@ pub fn material(
                 linear(Cell::Hedge, texel),
                 linear(Cell::Track, if fields.enabled { 1.0 } else { 0.0 }),
                 Vec4::new(fields.step, 0.0, 0.0, 0.0),
+                linear(Cell::Yard, 0.0),
             ],
         },
     }
