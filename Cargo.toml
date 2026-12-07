@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/tcanabrava/OverworldMap"
@@ -13,8 +13,8 @@ authors = ["Tomaz Canabrava"]
 bevy = "0.20.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tmz_map = { version = "0.1.0", path = "crates/tmz_map" }
-tmz_terrain = { version = "0.1.0", path = "crates/tmz_terrain" }
+tmz_map = { version = "0.2.0", path = "crates/tmz_map" }
+tmz_terrain = { version = "0.2.0", path = "crates/tmz_terrain" }
 
 [profile.release]
 debug = 0

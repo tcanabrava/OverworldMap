@@ -265,6 +265,8 @@ pub fn sync_map_scene(
 /// refreshes it before [`project_map_labels`].
 #[derive(Resource, Default)]
 pub struct LabelObstacles {
+    /// Where labels may go, in logical pixels. Left empty, labels use the
+    /// whole camera viewport.
     pub viewport: Rect,
     pub reserved: Vec<Rect>,
 }
@@ -314,7 +316,12 @@ pub fn project_map_labels(
             });
         }
     }
-    let placed: BTreeMap<_, _> = place_labels(candidates, obstacles.viewport, &obstacles.reserved)
+    let viewport = if obstacles.viewport.is_empty() {
+        camera.logical_viewport_rect().unwrap_or_default()
+    } else {
+        obstacles.viewport
+    };
+    let placed: BTreeMap<_, _> = place_labels(candidates, viewport, &obstacles.reserved)
         .into_iter()
         .map(|label| (label.id, label.rect))
         .collect();

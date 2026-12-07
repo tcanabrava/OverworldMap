@@ -44,9 +44,9 @@ what you describe and reports what the player clicked.
 
 ```toml
 [dependencies]
-tmz_map = "0.1"
-tmz_terrain = "0.1"
-tmz_map_view = "0.1"   # only if you use Bevy
+tmz_map = "0.2"
+tmz_terrain = "0.2"
+tmz_map_view = "0.2"   # only if you use Bevy
 ```
 
 ## 1. Describe a city
@@ -98,14 +98,22 @@ belongs to a district through its `district` field. Styles:
 
 | Style | Looks like |
 |---|---|
-| `old_town` | Dense, irregular blocks with mixed roofs |
-| `urban` (default) | Regular city blocks |
-| `towers` | Glass high-rises |
+| `old_town` | Small blocks of narrow plastered houses under steep gabled roofs |
+| `urban` (default) | Perimeter blocks around courtyards, hipped or flat roofs, shop fronts |
+| `towers` | Glass high-rises on podiums, with parapets and rooftop plant rooms |
 | `suburb` | Detached houses with gardens |
 | `village` | Scattered houses |
 
+Districts don't end at a hard line. Each block decides how built-up it is
+from the density around it, so buildings thin out and get lower towards the
+edge of town, and neighbouring styles mix where districts meet. The street
+grid turns smoothly between districts and lines up with your edges and
+rivers.
+
 **Rivers** are polylines carved into the terrain. **Areas** are circles of
-`forest` or `park`. Land outside the town becomes farmland and woods.
+`forest` or `park`. Land outside the town becomes farmland: fields that follow
+the roads and rivers, small near town and large far out, with hedgerows, dirt
+tracks, woods and the odd farmstead.
 
 The sample city, [`riverside.json`](../crates/tmz_map_view/examples/riverside.json),
 uses every one of these.
@@ -186,6 +194,11 @@ static CITY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/city.bin"));
 
 `baked::map_fingerprint(&map)` hashes everything the bake depends on. Use it
 as a cache key if you bake several maps.
+
+Re-bake when you upgrade the crates. Newer versions read older bakes, but
+not the other way round, and only a fresh bake gets the new generator. Since
+0.2, procedural bakes (`HTCITY10`) also carry the field layout, so the view
+draws field edges, hedges and tracks sharp at any zoom.
 
 **Real-world cities.** `tmz_terrain::real::RealCity` holds elevation, road,
 building and land-use data for a real place. Pass it to
@@ -312,8 +325,9 @@ plugin starts to change them.
 at which a label appears. `Player`, `Goal` and `Threat` always win over
 `Place` and `Street`.
 
-**Labels need screen space.** Tell the view where labels may go, and which
-rectangles your UI covers, every frame before `MapViewSystems::Labels`:
+**Labels and your UI.** Labels stay inside the camera's viewport. If your UI
+covers part of the screen, tell the view which rectangles to keep clear, and
+optionally a smaller viewport, before `MapViewSystems::Labels`:
 
 ```rust
 fn label_space(window: Single<&Window>, mut obstacles: ResMut<LabelObstacles>) {
@@ -322,7 +336,7 @@ fn label_space(window: Single<&Window>, mut obstacles: ResMut<LabelObstacles>) {
 }
 ```
 
-If you skip this, the viewport is empty and no label is drawn.
+Leave `viewport` empty to use the whole camera viewport.
 
 ## 7. Handle clicks
 
@@ -480,7 +494,7 @@ renderer.
 |---|---|
 | The window stays empty | `CityView::source` was never set. (Bytes that aren't a baked city make `LoadCity` panic.) |
 | Markers are missing | They're below the roofs. Stand them at `navigation_height.max(MAP_HEIGHT)`. Also, low-priority roles hide when you zoom out. |
-| Labels are missing | `LabelObstacles::viewport` is empty. See [section 6](#6-place-markers-and-labels). |
+| Labels are missing | `LabelObstacles::viewport` or `reserved` covers them, or the role hides labels at this zoom. See [section 6](#6-place-markers-and-labels). |
 | The route has no dots | The ground under the route isn't explored. See *Fog of war*. |
 | The camera can't reach part of the map | `CameraControl::bounds` is from an older city. Refresh it when `CityView::revision` changes. |
 | Linux build fails linking `alsa` or `udev` | Install Bevy's system dependencies: `libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`. |

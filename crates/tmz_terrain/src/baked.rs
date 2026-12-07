@@ -79,6 +79,9 @@ pub struct BakedCity {
     pub water: crate::water::WaterMesh,
     pub water_mask: Vec<u8>,
     pub streets: crate::street_routes::StreetRoutes,
+    /// Named points of interest from real geographic sources
+    /// ([`bake_city_with_sources`]). Empty for procedural cities: place your
+    /// own nodes from the map instead.
     pub places: Vec<BakedPlace>,
     pub ground_mesh: GroundMesh,
     pub trees: Vec<crate::forest::Tree>,

@@ -1,6 +1,6 @@
 [package]
 name = "tmz_terrain"
-description = "Procedural SimCity-style terrain under an tmz_map city graph. No Bevy."
+description = "Procedural terrain, buildings, roads and farmland around a tmz_map city graph. No Bevy."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -31,9 +31,9 @@ walk there. The sample city is
 
 ```toml
 [dependencies]
-tmz_map = "0.1"
-tmz_terrain = "0.1"
-tmz_map_view = "0.1"
+tmz_map = "0.2"
+tmz_terrain = "0.2"
+tmz_map_view = "0.2"
 ```
 
 ```rust
@@ -73,7 +73,9 @@ fn frame(city: Res<CityView>, mut camera: ResMut<CameraControl>) {
 ```
 
 The **[user guide](docs/guide.md)** covers the city format, baking, markers,
-clicks, routes, travel, fog, lighting and performance.
+clicks, routes, travel, fog, lighting and performance. The
+[changelog](CHANGELOG.md) lists what changed between versions, and
+[references](docs/references.md) the papers the generator builds on.
 
 ## Gallery
 
