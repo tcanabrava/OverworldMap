@@ -15,6 +15,10 @@
 //! which district's buildings fill it (in proportion to the districts'
 //! influence, so cores stay pure and borders mix), and how intense
 //! it is: few low houses at the edge, full blocks and tall roofs at the core.
+//!
+//! Blocks come from one street grid for the whole map (`street_grid`), whose
+//! direction field blends the districts' grids and lines up with nearby
+//! roads and rivers.
 
 use crate::cell::{Cell, Style};
 use crate::geom::{Grid, P, dist2, seg_dist};
@@ -75,6 +79,48 @@ struct Ctx {
     rivers: Vec<(P, P)>,
     forests: Vec<(P, f32)>,
     parks: Vec<(P, f32)>,
+    /// Roads and riverbanks the street grid lines up with nearby.
+    guides: Vec<Guide>,
+}
+
+/// A straight piece of road or river that nearby streets run along (a
+/// polyline basis field in Chen et al.'s terms).
+struct Guide {
+    a: P,
+    b: P,
+    /// Direction in radians, map coordinates.
+    angle: f32,
+    length: f32,
+    /// How far its pull reaches, in map units.
+    reach: f32,
+    /// How strongly it pulls compared with a district's own grid.
+    strength: f32,
+}
+
+impl Guide {
+    /// Its pull at `p`, if within reach. Fades near the ends, where roads
+    /// meet at a node in every direction.
+    fn weight(&self, p: P) -> Option<f32> {
+        if self.length < 1.0 {
+            return None;
+        }
+        let (dx, dy) = ((self.b[0] - self.a[0]) / self.length, (self.b[1] - self.a[1]) / self.length);
+        let along = (p[0] - self.a[0]) * dx + (p[1] - self.a[1]) * dy;
+        if along < 0.0 || along > self.length {
+            return None;
+        }
+        let across = ((p[0] - self.a[0]) * dy - (p[1] - self.a[1]) * dx).abs();
+        if across > 3.0 * self.reach {
+            return None;
+        }
+        let ends = smoothstep(0.0, 30.0, along.min(self.length - along));
+        Some(self.strength * ends * (-across * across / (2.0 * self.reach * self.reach)).exp())
+    }
+
+    fn new(a: P, b: P, reach: f32, strength: f32) -> Self {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        Guide { a, b, angle: dy.atan2(dx), length: dx.hypot(dy), reach, strength }
+    }
 }
 
 /// Builds the terrain for a map. Deterministic for a given `seed`.
@@ -124,11 +170,20 @@ pub fn generate(map: &Map, seed: u64) -> Terrain {
         })
         .collect();
     let points: Vec<P> = nodes.iter().map(|n| n.pos).collect();
+    let rivers: Vec<(P, P)> = map.rivers.iter().flat_map(|r| r.points.windows(2).map(|w| (w[0], w[1]))).collect();
+    let mut guides: Vec<Guide> = map
+        .edges
+        .iter()
+        .filter_map(|e| Some((map.node(&e.a)?.pos, map.node(&e.b)?.pos)))
+        .map(|(a, b)| Guide::new(a, b, 36.0, 1.5))
+        .collect();
+    guides.extend(rivers.iter().map(|&(a, b)| Guide::new(a, b, 60.0, 1.0)));
     let ctx = Ctx {
         seed,
         grid: Grid::new(&points, origin, size, 160.0),
         nodes,
-        rivers: map.rivers.iter().flat_map(|r| r.points.windows(2).map(|w| (w[0], w[1]))).collect(),
+        rivers,
+        guides,
         forests: map.areas.iter().filter(|a| a.kind == "forest").map(|a| (a.pos, a.radius)).collect(),
         parks: map.areas.iter().filter(|a| a.kind == "park").map(|a| (a.pos, a.radius)).collect(),
     };
@@ -283,12 +338,29 @@ impl Ctx {
             frame.width += v * w as f32;
             frame.height += v * h as f32;
         }
+        let district = frame.angle / total;
+        // Roads and rivers turn the grid to run along them. A grid looks the
+        // same every quarter turn, so a guide asks for the rotation of its
+        // own direction nearest the district's. Guides about 45° off the
+        // grid are ambiguous; they fade out so the field stays continuous,
+        // and stay diagonal boulevards.
+        let (mut pull, mut turned) = (0.0f32, 0.0f32);
+        for guide in &self.guides {
+            let Some(weight) = guide.weight(p) else { continue };
+            let quarter = std::f32::consts::FRAC_PI_2;
+            let offset = guide.angle - district;
+            let offset = offset - quarter * (offset / quarter).round();
+            let weight = weight * (2.0 * offset).cos().powi(2);
+            pull += weight;
+            turned += weight * offset;
+        }
         Frame {
-            angle: frame.angle / total,
+            angle: district + turned / (total + pull),
             width: frame.width / total,
             height: frame.height / total,
-            // Firm where one district dominates, soft between and outside.
-            stiffness: 0.005 + strongest.powi(4),
+            // Firm where one district dominates or a road runs, soft between
+            // and outside.
+            stiffness: 0.005 + strongest.powi(4) + pull.min(1.0),
         }
     }
 
