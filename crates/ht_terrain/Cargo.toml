@@ -1,0 +1,16 @@
+[package]
+name = "ht_terrain"
+description = "Procedural SimCity-style terrain under an ht_map city graph. No Bevy."
+version.workspace = true
+edition.workspace = true
+
+[features]
+# The interactive renderer opts in. Build scripts keep the default encoder.
+fast-decode = ["flate2/zlib-rs"]
+
+[dependencies]
+earcut = "0.4.11"
+flate2 = "1.1"
+ht_map.workspace = true
+serde.workspace = true
+serde_json.workspace = true

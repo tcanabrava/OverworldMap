@@ -1,0 +1,11 @@
+[package]
+name = "ht_map"
+description = "City graph for board-style games: nodes, edges, districts, street navigation and transit. No Bevy."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
