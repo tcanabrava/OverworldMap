@@ -41,6 +41,9 @@ but only a fresh bake gets the new look, and 0.1 can't read 0.2 bakes.
 - Baked format `HTCITY10`. `load_city` still reads `HTCITY07` to `HTCITY09`.
 - `LabelObstacles::viewport` can stay empty: labels then use the whole camera
   viewport.
+- Procedural bakes place every map node: `CityView::places` (and
+  `BakedCity::places`) give each node's world position. `BakedPlace` has an
+  `id`.
 
 ### Docs
 

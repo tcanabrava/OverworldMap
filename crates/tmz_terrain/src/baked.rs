@@ -70,18 +70,25 @@ pub struct GroundMesh {
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
+/// A named point on the baked ground.
 pub struct BakedPlace {
+    /// The map node's id, or the real-world place's. Empty in bakes older
+    /// than `HTCITY10`.
+    pub id: String,
     pub name: String,
     pub kind: String,
+    /// World position (x east, y north), 2 units above the ground. Buildings
+    /// can be taller: stand markers at `navigation_height` to keep them in
+    /// sight.
     pub position: [f32; 3],
 }
 pub struct BakedCity {
     pub water: crate::water::WaterMesh,
     pub water_mask: Vec<u8>,
     pub streets: crate::street_routes::StreetRoutes,
-    /// Named points of interest from real geographic sources
-    /// ([`bake_city_with_sources`]). Empty for procedural cities: place your
-    /// own nodes from the map instead.
+    /// Procedural cities: one place per map node, where the node was baked
+    /// (after any position overrides). Real geography
+    /// ([`bake_city_with_sources`]): its named points of interest.
     pub places: Vec<BakedPlace>,
     pub ground_mesh: GroundMesh,
     pub trees: Vec<crate::forest::Tree>,
@@ -451,20 +458,29 @@ pub fn bake_city_with_positions(
             out.extend_from_slice(&index.to_le_bytes());
         }
     }
-    write_u32(&mut out, real.map_or(0, |real| real.places.len()) as u32);
-    if let Some(real) = real {
-        for place in &real.places {
-            for value in [
-                place.position[0],
-                -place.position[1],
-                elevation(place.position) + 2.,
-            ] {
-                write_f32(&mut out, value);
-            }
-            for value in [&place.name, &place.kind] {
-                write_u32(&mut out, value.len() as u32);
-                out.extend_from_slice(value.as_bytes());
-            }
+    let places: Vec<(&str, &str, &str, [f32; 2])> = match real {
+        Some(real) => real
+            .places
+            .iter()
+            .map(|place| (place.id.as_str(), place.name.as_str(), place.kind.as_str(), place.position))
+            .collect(),
+        None => map
+            .nodes
+            .iter()
+            .map(|node| {
+                let pos = positions.get(&node.id).copied().unwrap_or(node.pos);
+                (node.id.as_str(), node.name.as_str(), node.kind.as_str(), pos)
+            })
+            .collect(),
+    };
+    write_u32(&mut out, places.len() as u32);
+    for &(id, name, kind, position) in &places {
+        for value in [position[0], -position[1], elevation(position) + 2.] {
+            write_f32(&mut out, value);
+        }
+        for value in [id, name, kind] {
+            write_u32(&mut out, value.len() as u32);
+            out.extend_from_slice(value.as_bytes());
         }
     }
     let routes = crate::street_routes::bake_with_positions(map, real, &segmented_roads, positions);
@@ -754,8 +770,10 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
             let length = reader.u32()? as usize;
             String::from_utf8(reader.take(length)?.to_vec()).map_err(|e| e.to_string())
         };
+        let id = if has_fields { string()? } else { String::new() };
         places.push(BakedPlace {
             position,
+            id,
             name: string()?,
             kind: string()?,
         });
@@ -922,6 +940,29 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn procedural_bakes_place_every_node() {
+        let json = r#"{
+            "id": "tiny", "name": "Tiny",
+            "nodes": [
+                {"id": "square", "name": "Square", "type": "plaza", "pos": [0, 0]},
+                {"id": "mill", "name": "Mill", "type": "shop", "pos": [120, 40]},
+                {"id": "farm", "name": "Farm", "type": "home", "pos": [-90, 150]}
+            ],
+            "edges": [["square", "mill"], ["square", "farm"]]
+        }"#;
+        let map = Map::from(serde_json::from_str::<tmz_map::City>(json).unwrap());
+        let moved = &map.nodes[0];
+        let overrides = BTreeMap::from([(moved.id.clone(), [moved.pos[0] + 10.0, moved.pos[1]])]);
+        let city = load_city(&bake_city_with_positions(&map, None, &overrides), Season::Summer).unwrap();
+        assert_eq!(city.places.len(), map.nodes.len());
+        for (place, node) in city.places.iter().zip(&map.nodes) {
+            assert_eq!((&place.id, &place.name, &place.kind), (&node.id, &node.name, &node.kind));
+            let x = overrides.get(&node.id).map_or(node.pos[0], |p| p[0]);
+            assert_eq!(place.position, [x, -node.pos[1], 2.0]);
+        }
+    }
 
     #[test]
     #[ignore = "requires OVERWORLD_CITY_FIXTURES"]

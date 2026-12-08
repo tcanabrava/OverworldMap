@@ -19,7 +19,7 @@ use tmz_map::{City, Map};
 use tmz_map_view::{
     CameraControl, CityCamera, LabelObstacles, MAP_HEIGHT, CitySource, CityView, Exploration, MapLighting, MapPointer, MapRole,
     MapScene, MapViewPlugin, MapViewSystems, MarkerPiece, RouteOverlay, SceneLabel, ScenePlace,
-    TravelMotion, order_travel_path, world,
+    TravelMotion, order_travel_path,
 };
 use tmz_terrain::{Season, baked::bake_city, street_routes::StreetRoutes};
 
@@ -148,14 +148,13 @@ fn frame_city(
     }
     *done = city.revision;
 
-    // Pieces stand on the navigation plane, above the tallest tower, so
-    // buildings never hide them.
+    // The bake places every node; pieces stand above it on the navigation
+    // plane, over the tallest tower, so buildings never hide them.
     let height = city.navigation_height.max(MAP_HEIGHT);
-    host.positions = host
-        .map
-        .nodes
+    host.positions = city
+        .places
         .iter()
-        .map(|node| (node.id.clone(), world(node.pos).extend(height)))
+        .map(|place| (place.id.clone(), Vec2::new(place.position[0], place.position[1]).extend(height)))
         .collect();
     host.streets = city.streets.clone();
     camera.bounds = Some(bounds);

@@ -307,13 +307,22 @@ fn describe_places(mut scene: ResMut<MapScene>, positions: Res<Positions>) {
 }
 ```
 
-**Where pieces stand.** Put them on the navigation plane, above the tallest
-building, so they're never hidden:
+**Where pieces stand.** `CityView::places` holds one baked place per map
+node, with its `id`, `name`, `kind` and world `position` on the ground. Put
+pieces above it on the navigation plane, over the tallest building, so
+they're never hidden:
 
 ```rust
 let height = city.navigation_height.max(MAP_HEIGHT);
-let position = world(node.pos).extend(height);
+let positions: BTreeMap<String, Vec3> = city
+    .places
+    .iter()
+    .map(|p| (p.id.clone(), Vec2::new(p.position[0], p.position[1]).extend(height)))
+    .collect();
 ```
+
+For cities baked on real geography, `places` holds that geography's named
+points of interest instead; convert your nodes with `world(node.pos)`.
 
 **Pieces.** `MarkerPiece` has `Player` (a pawn with a pulsing ring),
 `SpikedPawn`, `DiamondPawn`, `HattedPawn`, `Flag`, `House`, and `Sign(symbol)`.
