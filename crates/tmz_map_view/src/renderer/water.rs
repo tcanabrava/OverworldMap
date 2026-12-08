@@ -10,6 +10,9 @@ pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterExtension>;
 pub struct WaterExtension {
     #[uniform(100)]
     pub waves: Vec4,
+    /// Linear deep and shallow colours, from the baked city.
+    #[uniform(101)]
+    pub colors: [Vec4; 2],
 }
 impl MaterialExtension for WaterExtension {
     fn fragment_shader() -> ShaderRef {
@@ -18,7 +21,7 @@ impl MaterialExtension for WaterExtension {
             .into()
     }
 }
-pub fn material() -> WaterMaterial {
+pub fn material(colors: [[f32; 4]; 2]) -> WaterMaterial {
     ExtendedMaterial {
         base: StandardMaterial {
             base_color: Color::srgb(0.025, 0.38, 0.65),
@@ -28,6 +31,7 @@ pub fn material() -> WaterMaterial {
         },
         extension: WaterExtension {
             waves: Vec4::new(0.15, 0.0, 0.0, 0.0),
+            colors: colors.map(Vec4::from),
         },
     }
 }

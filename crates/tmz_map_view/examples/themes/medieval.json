@@ -1,0 +1,55 @@
+{
+  "default_style": "urban",
+  "styles": [
+    {
+      "id": "old_town", "layout": "terraced", "block": [7, 7], "height": [7, 8],
+      "roofs": [
+        { "kind": "gable", "weight": 0.85, "pitch": [50, 62] },
+        { "kind": "hip", "weight": 0.15, "pitch": [45, 55] }
+      ],
+      "roof_colors": ["#9c4a2e", "#8a6a3c", "#a8582e", "#6e5a44"],
+      "walls": ["#ece4d0", "#e0d2b0", "#d4c098", "#c8b088", "#ece4d0"],
+      "windows": { "bay": 3.4, "blank": 0.35 }
+    },
+    {
+      "id": "urban", "layout": "perimeter", "block": [11, 10], "height": [9, 8],
+      "roofs": [{ "kind": "hip", "pitch": [45, 55] }],
+      "roof_colors": ["#9c4a2e", "#7a5a48", "#a8582e", "#6a5e54"],
+      "walls": ["#b8ae9c", "#a89e8c", "#c4b8a0", "#d8ccb4"],
+      "windows": { "bay": 3.6, "blank": 0.2, "shops": true }
+    },
+    {
+      "id": "towers", "layout": "towers", "block": [15, 13], "height": [16, 20],
+      "roofs": [{ "kind": "hip", "pitch": [58, 66] }],
+      "roof_colors": ["#5a6070", "#4e5462", "#646a78", "#585c66"],
+      "walls": ["#a09888", "#948c7e", "#aca494"],
+      "windows": { "bay": 4.5, "blank": 0.5 }
+    },
+    {
+      "id": "suburb", "layout": "detached", "block": [10, 7], "height": [3, 3],
+      "roofs": [{ "kind": "hip", "pitch": [45, 55] }, { "kind": "gable", "pitch": [48, 58] }],
+      "roof_colors": ["#b09060", "#a08050", "#98845c", "#8c7448"],
+      "walls": ["#e8dcc4", "#dccca8", "#cbb898"],
+      "windows": { "bay": 3.6, "blank": 0.45 }
+    },
+    {
+      "id": "village", "layout": "detached", "block": [10, 7], "reach": [55, 55], "height": [3, 3],
+      "roofs": [{ "kind": "hip", "pitch": [45, 55] }, { "kind": "gable", "pitch": [48, 58] }],
+      "roof_colors": ["#b09060", "#a08050", "#98845c", "#8c7448"],
+      "walls": ["#e8dcc4", "#dccca8", "#cbb898"],
+      "windows": { "bay": 3.6, "blank": 0.45 }
+    },
+    {
+      "id": "campus", "layout": "campus", "block": [15, 13], "height": [8, 6],
+      "roofs": [{ "kind": "gable", "pitch": [45, 55] }],
+      "roof_colors": ["#5a6070", "#646a78"],
+      "walls": ["#a09888", "#aca494"],
+      "windows": { "bay": 4.0, "blank": 0.3 }
+    }
+  ],
+  "land": {
+    "ground": {
+      "street": ["#8a7c68"], "avenue": ["#968870"], "plaza": ["#a89a80"], "yard": ["#8c7e66"]
+    }
+  }
+}

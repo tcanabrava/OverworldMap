@@ -21,7 +21,7 @@ impl Tree {
 pub(crate) fn plant(
     terrain: &Terrain,
     real: Option<&RealCity>,
-    buildings: &[(BuildingFootprint, u8)],
+    buildings: &[&BuildingFootprint],
 ) -> Vec<Tree> {
     const SPACING: f32 = 16.;
     const CLEARANCE: f32 = 8.;
@@ -75,7 +75,7 @@ pub(crate) fn plant(
             }
         }
     };
-    for (building, _) in buildings {
+    for building in buildings {
         let mut min = [f32::INFINITY; 2];
         let mut max = [f32::NEG_INFINITY; 2];
         for point in building.rings.iter().flatten() {

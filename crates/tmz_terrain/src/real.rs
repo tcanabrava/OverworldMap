@@ -89,6 +89,7 @@ impl RealCity {
             width,
             height,
             cells: vec![Cell::Grass(1); width * height],
+            theme: crate::theme::builtin().clone(),
         };
         // Raster ground colors only: real buildings and roads remain vector meshes.
         for feature in &self.land {
@@ -159,7 +160,7 @@ impl RealCity {
                         height: building.height,
                         sample: 0,
                     },
-                    (crate::Style::Urban as u8 * 4 + building.tone % 4) * 2,
+                    building.tone % 4,
                 )
             })
             .collect()
@@ -254,7 +255,7 @@ mod tests {
             .meshes
             .iter()
             .flat_map(|m| m.positions.iter().zip(&m.normals).zip(&m.palette))
-            .filter_map(|((p, n), palette)| (*palette < 56 && n[2] > 0.9).then_some(p[2]))
+            .filter_map(|((p, n), palette)| (*palette != crate::baked::palette::ROAD && n[2] > 0.9).then_some(p[2]))
             .collect();
         assert!(!roofs.is_empty());
         assert!(
@@ -265,7 +266,7 @@ mod tests {
             .meshes
             .iter()
             .flat_map(|m| m.positions.iter().zip(&m.palette))
-            .filter(|(_, palette)| **palette == 56)
+            .filter(|(_, palette)| **palette == crate::baked::palette::ROAD)
             .collect();
         assert!(!roads.is_empty());
         for (p, _) in roads {

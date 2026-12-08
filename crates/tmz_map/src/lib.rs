@@ -47,6 +47,22 @@ pub struct MapNode {
     /// Neighbourhood this node belongs to (for labels and grouping).
     #[serde(default)]
     pub district: Option<String>,
+    /// Ground kept clear for a building the game supplies (a castle, a
+    /// temple, a launch pad), instead of generated blocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmark: Option<Landmark>,
+}
+
+/// A clear, paved circle around a node, for a model the game places there.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Landmark {
+    /// Radius in map units.
+    pub radius: f32,
+    /// How tall the model is, in map units, so pieces and labels on the
+    /// navigation plane clear it.
+    #[serde(default)]
+    pub height: f32,
 }
 
 /// A selected real footprint with an estimated, street-connected access point.
@@ -440,6 +456,7 @@ mod tests {
             pos: [0., 0.],
             building: None,
             district: None,
+            landmark: None,
         }
     }
 

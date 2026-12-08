@@ -1,5 +1,8 @@
 //! Build-time city assets. No generation or triangulation is needed to load them.
-use crate::{Cell, Season, Shade, Style, cell_color};
+use crate::architect::{Builder, BuildingLot, Paint};
+use crate::theme::{Rgb, Seasonal, Theme};
+use crate::{Cell, Season, Shade, Style};
+use std::sync::Arc;
 use tmz_map::Map;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -7,9 +10,6 @@ use std::{
 };
 
 pub const CITY_SEED: u64 = 1867;
-/// Palette entry of window panes in building meshes. Hosts can light them
-/// at night.
-pub const WINDOW_PALETTE: u8 = crate::massing::WINDOW_PALETTE;
 // Keep batch bounds local so camera and shadow frusta can reject entire neighborhoods.
 const GEOMETRY_TILE_SIZE: f32 = 512.;
 const GEOMETRY_BATCH_LIMIT: usize = 512;
@@ -39,7 +39,7 @@ pub fn map_fingerprint(map: &Map) -> u64 {
     let nodes: Vec<_> = map
         .nodes
         .iter()
-        .map(|node| (&node.id, node.pos, &node.kind, &node.district))
+        .map(|node| (&node.id, node.pos, &node.kind, &node.district, node.landmark.map(|l| (l.radius, l.height))))
         .collect();
     let districts: Vec<_> = map
         .districts
@@ -103,6 +103,11 @@ pub struct BakedCity {
     pub meshes: Vec<BakedMesh>,
     /// Field shapes over the ground, for procedural cities.
     pub fields: Option<BakedFields>,
+    /// Building and road colours for the loaded season, linear RGBA,
+    /// indexed by [`BakedMesh::palette`]. See [`palette`] for fixed entries.
+    pub palette: Vec<[f32; 4]>,
+    /// Water, hedge, track, yard and tree colours for the loaded season.
+    pub colors: SceneColors,
 }
 
 /// Fields drawn sharp by the renderer instead of from ground texels. The
@@ -125,13 +130,31 @@ pub struct BakedFields {
     pub table: Vec<[f32; 4]>,
 }
 
-/// All expensive work is performed by the Cargo build script.
+/// Everything a bake can take besides the map. `Default` is the built-in
+/// theme on procedural terrain.
+#[derive(Default, Clone)]
+pub struct BakeOptions<'a> {
+    /// What the city is built of; the built-in theme if `None`.
+    pub theme: Option<Arc<Theme>>,
+    /// Real geography to put the map on, instead of procedural terrain.
+    pub real: Option<&'a crate::real::RealCity>,
+    /// Street endpoint overrides in map coordinates, by node id.
+    pub positions: BTreeMap<String, [f32; 2]>,
+}
+
+/// Bake `map` with the built-in theme. All expensive work happens here, so
+/// games call it from a build script.
 pub fn bake_city(map: &Map) -> Vec<u8> {
-    bake_city_with_sources(map, None)
+    bake(map, &BakeOptions::default())
+}
+
+/// Bake `map` built from `theme`.
+pub fn bake_themed(map: &Map, theme: Arc<Theme>) -> Vec<u8> {
+    bake(map, &BakeOptions { theme: Some(theme), ..Default::default() })
 }
 
 pub fn bake_city_with_sources(map: &Map, real: Option<&crate::real::RealCity>) -> Vec<u8> {
-    bake_city_with_positions(map, real, &std::collections::BTreeMap::new())
+    bake(map, &BakeOptions { real, ..Default::default() })
 }
 
 /// Bake a geographic crop for a viewer without a gameplay graph.
@@ -143,25 +166,53 @@ pub fn bake_geography(real: &crate::real::RealCity) -> Vec<u8> {
 pub fn bake_city_with_positions(
     map: &Map,
     real: Option<&crate::real::RealCity>,
-    positions: &std::collections::BTreeMap<String, [f32; 2]>,
+    positions: &BTreeMap<String, [f32; 2]>,
 ) -> Vec<u8> {
-    // Procedural buildings come as shapes (`massing`); real ones as
+    bake(map, &BakeOptions { real, positions: positions.clone(), ..Default::default() })
+}
+
+/// One building's triangles: position, normal and paint.
+type Triangles = Vec<([f32; 3], [f32; 3], Paint)>;
+
+/// Bake `map` as `options` say. Panics if the theme is invalid (see
+/// [`Theme::validate`]) or its buildings use more than 254 colours.
+pub fn bake(map: &Map, options: &BakeOptions) -> Vec<u8> {
+    let theme = options.theme.clone().unwrap_or_else(|| crate::theme::builtin().clone());
+    if let Err(problem) = theme.validate() {
+        panic!("invalid theme: {problem}");
+    }
+    let (real, positions) = (options.real, &options.positions);
+    // Procedural buildings come as sites for an architect; real ones as
     // footprints to extrude.
-    let (terrain, massings, fields) = match real {
-        Some(real) => (real.terrain(), Vec::new(), None),
+    let (terrain, sites, fields) = match real {
+        Some(real) => {
+            let mut terrain = real.terrain();
+            terrain.theme = theme.clone();
+            (terrain, Vec::new(), None)
+        }
         None => {
-            let (terrain, massings, fields) = crate::generate_city(map, CITY_SEED);
-            (terrain, massings, Some(fields))
+            let (terrain, sites, fields) = crate::generate_city(map, CITY_SEED, &theme);
+            (terrain, sites, Some(fields))
         }
     };
     // With field shapes, the ground holds each field's plain colour and the
     // view draws hedges, tracks and furrows on top.
     let ground_cells = fields.as_ref().map_or(&terrain.cells, |fields| &fields.under);
-    let buildings: Vec<_> = match real {
-        Some(real) => real.footprints(),
-        None => massings.iter().map(|m| (m.footprint(0), m.palette)).collect(),
-    };
     let elevation = |p| real.map_or(0., |real| real.elevation(p));
+    let mut triangulator = earcut::Earcut::new();
+    let mut roof_indices = Vec::new();
+    let buildings: Vec<(crate::BuildingFootprint, Triangles)> = match real {
+        Some(real) => real
+            .footprints()
+            .into_iter()
+            .map(|(building, tone)| {
+                let style = theme.style(None);
+                let triangles = extrude(&building, style, tone, &elevation, &mut triangulator, &mut roof_indices);
+                (building, triangles)
+            })
+            .collect(),
+        None => sites.iter().map(|site| build(&theme, site, &elevation)).collect(),
+    };
     let foundation = |building: &crate::BuildingFootprint| {
         building
             .rings
@@ -174,13 +225,33 @@ pub fn bake_city_with_positions(
         .iter()
         .map(|(building, _)| foundation(building) + building.height + 12.)
         .fold(130., f32::max);
+    // The game's own landmark models must stay under the plane too.
+    let navigation_height = map
+        .nodes
+        .iter()
+        .filter_map(|node| Some(elevation(node.pos) + node.landmark?.height + 12.))
+        .fold(navigation_height, f32::max);
+    // Every colour the buildings use, by palette entry.
+    let mut palette = PaletteBuilder::new(&theme);
+    let buildings: Vec<_> = buildings
+        .into_iter()
+        .map(|(building, triangles)| {
+            let vertices: Vec<_> = triangles.into_iter().map(|(p, n, paint)| (p, n, palette.entry(&paint))).collect();
+            (building, vertices)
+        })
+        .collect();
     let navigation_height = real.map_or(navigation_height, |real| {
         real.heights_m
             .iter()
             .map(|h| (h - real.datum_m) * real.vertical_scale + 12.)
             .fold(navigation_height, f32::max)
     });
-    let trees = crate::forest::plant(&terrain, real, &buildings);
+    let footprints: Vec<_> = buildings.iter().map(|(building, _)| building).collect();
+    let trees = if theme.land.trees || real.is_some() {
+        crate::forest::plant(&terrain, real, &footprints)
+    } else {
+        Vec::new()
+    };
     let navigation_height = trees.iter().fold(navigation_height, |height, tree| {
         height.max(tree.position[2] + tree.height() + 12.)
     });
@@ -208,7 +279,7 @@ pub fn bake_city_with_positions(
     }
     // Pre-render each seasonal ground and compress flat colors losslessly.
     for season in SEASONS {
-        let pixels = crate::render::ground_of(ground_cells, season);
+        let pixels = crate::render::ground_of(ground_cells, &theme, season);
         let mut runs = Vec::new();
         let mut i = 0;
         while i < pixels.len() {
@@ -239,6 +310,13 @@ pub fn bake_city_with_positions(
     }
     write_u32(&mut out, runs.len() as u32);
     out.extend(runs);
+    // Colours: the building palette, then what the view paints itself.
+    palette.write(&mut out);
+    for season in SEASONS {
+        for value in SceneColors::of(&theme, season).values() {
+            write_f32(&mut out, value);
+        }
+    }
     let roads: Vec<_> = match real {
         Some(real) => real
             .roads
@@ -355,55 +433,15 @@ pub fn bake_city_with_positions(
         .map(|tile| tile.len().div_ceil(road_batch_limit))
         .sum();
     write_u32(&mut out, (building_batches + road_batches) as u32);
-    let mut triangulator = earcut::Earcut::new();
-    let mut roof_indices = Vec::new();
     for batch in building_tiles
         .values()
         .flat_map(|tile| tile.chunks(GEOMETRY_BATCH_LIMIT))
     {
         let mut vertices = Vec::new();
         let mut spans = Vec::new();
-        for &(index, (building, palette)) in batch {
+        for &(_, (_, triangles)) in batch {
             let start = vertices.len() as u32;
-            if let Some(massing) = massings.get(index) {
-                massing.mesh(&|p: [f32; 2]| elevation([p[0], -p[1]]), &mut vertices);
-                spans.push((start, vertices.len() as u32));
-                continue;
-            }
-            let palette = *palette;
-            let base = foundation(building);
-            for triangle in crate::footprint::building_roof_triangles(
-                &building.rings,
-                &mut triangulator,
-                &mut roof_indices,
-            ) {
-                for p in triangle.into_iter().rev() {
-                    vertices.push(([p[0], -p[1], base + building.height], [0., 0., 1.], palette));
-                }
-            }
-            for ring in &building.rings {
-                let walls = crate::footprint::wall_outline(ring, &elevation);
-                for i in 0..walls.len() {
-                    let (a, za) = walls[i];
-                    let (b, zb) = walls[(i + 1) % walls.len()];
-                    let dx = b[0] - a[0];
-                    let dy = -(b[1] - a[1]);
-                    let length = dx.hypot(dy);
-                    if length <= f32::EPSILON {
-                        continue;
-                    }
-                    let normal = [-dy / length, dx / length, 0.];
-                    let corners = [
-                        [a[0], -a[1], za - 0.2],
-                        [a[0], -a[1], base + building.height],
-                        [b[0], -b[1], base + building.height],
-                        [b[0], -b[1], zb - 0.2],
-                    ];
-                    for index in [0, 1, 2, 0, 2, 3] {
-                        vertices.push((corners[index], normal, palette + 1));
-                    }
-                }
-            }
+            vertices.extend(triangles.iter().copied());
             spans.push((start, vertices.len() as u32));
         }
         write_u32(&mut out, spans.len() as u32);
@@ -698,6 +736,31 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
     if surface.len() != expected {
         return Err("invalid surface size".into());
     }
+    let (palette, colors) = if has_fields {
+        let entries = reader.u32()? as usize;
+        if !(2..=256).contains(&entries) || reader.0.len() < entries * 64 {
+            return Err("invalid palette".into());
+        }
+        let mut palette = Vec::new();
+        for candidate in SEASONS {
+            for _ in 0..entries {
+                let color = [reader.f32()?, reader.f32()?, reader.f32()?, reader.f32()?];
+                if candidate == season {
+                    palette.push(color);
+                }
+            }
+        }
+        let mut colors = None;
+        for candidate in SEASONS {
+            let values = (0..SceneColors::VALUES).map(|_| reader.f32()).collect::<Result<Vec<_>, _>>()?;
+            if candidate == season {
+                colors = Some(SceneColors::from_values(&values));
+            }
+        }
+        (palette, colors.expect("every season is baked"))
+    } else {
+        (legacy_palette(season), SceneColors::of(crate::theme::builtin(), season))
+    };
     let count = reader.u32()?;
     let mut meshes = Vec::new();
     for _ in 0..count {
@@ -735,7 +798,7 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
                 buildings,
                 positions,
                 normals: vec![[0., 0., 1.]; count],
-                palette: vec![56; count],
+                palette: vec![palette::ROAD; count],
             });
             continue;
         }
@@ -755,10 +818,11 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
             mesh.normals
                 .push([reader.f32()?, reader.f32()?, reader.f32()?]);
             let index = reader.take(1)?[0];
-            if index > WINDOW_PALETTE {
-                return Err("invalid baked material".into());
+            let index = if has_fields { Some(index) } else { legacy_index(index) };
+            match index {
+                Some(index) if (index as usize) < palette.len() => mesh.palette.push(index),
+                _ => return Err("invalid baked material".into()),
             }
-            mesh.palette.push(index);
         }
         meshes.push(mesh);
     }
@@ -872,47 +936,282 @@ pub fn load_city(bytes: &[u8], season: Season) -> Result<BakedCity, String> {
         surface,
         meshes,
         fields,
+        palette,
+        colors,
     })
 }
 
-/// Linear vertex colors; only this inexpensive palette changes with the season.
-pub fn building_palette(season: Season) -> Vec<[f32; 4]> {
-    let linear = |v: u8| {
-        let s = v as f32 / 255.;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
+/// Palette entries every bake has. The rest are the buildings' colours.
+pub mod palette {
+    /// Roads (indexed road batches use it for the whole batch).
+    pub const ROAD: u8 = 0;
+    /// Window panes: the view lights some of them at night.
+    pub const WINDOW: u8 = 1;
+}
+
+/// Palette entry of window panes in building meshes.
+pub const WINDOW_PALETTE: u8 = palette::WINDOW;
+
+const WINDOW_GLASS: Rgb = Rgb::new(46, 56, 66);
+
+/// Colours the view paints itself, for one season, linear RGBA.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneColors {
+    /// Deep and shallow water.
+    pub water: [[f32; 4]; 2],
+    pub hedge: [f32; 4],
+    pub track: [f32; 4],
+    pub yard: [f32; 4],
+    pub trees: TreePaint,
+}
+
+/// Tree colours for one season, linear RGBA.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreePaint {
+    pub foliage: [[f32; 4]; 4],
+    pub needles: [f32; 4],
+    pub bark: [f32; 4],
+    pub snow: [f32; 4],
+    /// Broadleaf trees have no leaves this season.
+    pub bare: bool,
+}
+
+impl SceneColors {
+    const VALUES: usize = 49;
+
+    /// `theme`'s colours in `season`.
+    pub fn of(theme: &Theme, season: Season) -> Self {
+        let cell = |cell: Cell| Rgb(theme.cell_color(cell, season)).linear();
+        let colors = &theme.land.trees_colors;
+        let foliage = colors.foliage.get(season);
+        SceneColors {
+            water: theme.land.water.map(Rgb::linear),
+            hedge: cell(Cell::Hedge),
+            track: cell(Cell::Track),
+            yard: cell(Cell::Yard),
+            trees: TreePaint {
+                foliage: std::array::from_fn(|i| foliage.get(i % foliage.len().max(1)).copied().unwrap_or(colors.bark).linear()),
+                needles: colors.needles.get(season).linear(),
+                bark: colors.bark.linear(),
+                snow: colors.snow.linear(),
+                bare: season == Season::Winter && colors.bare_in_winter,
+            },
         }
+    }
+
+    fn values(&self) -> Vec<f32> {
+        let t = &self.trees;
+        let mut out: Vec<f32> = [self.water[0], self.water[1], self.hedge, self.track, self.yard]
+            .into_iter()
+            .chain(t.foliage)
+            .chain([t.needles, t.bark, t.snow])
+            .flatten()
+            .collect();
+        out.push(if t.bare { 1.0 } else { 0.0 });
+        debug_assert_eq!(out.len(), Self::VALUES);
+        out
+    }
+
+    fn from_values(v: &[f32]) -> Self {
+        let c = |i: usize| [v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]];
+        SceneColors {
+            water: [c(0), c(1)],
+            hedge: c(2),
+            track: c(3),
+            yard: c(4),
+            trees: TreePaint {
+                foliage: [c(5), c(6), c(7), c(8)],
+                needles: c(9),
+                bark: c(10),
+                snow: c(11),
+                bare: v[48] > 0.5,
+            },
+        }
+    }
+}
+
+/// Palette entries for paints, built while baking.
+struct PaletteBuilder<'a> {
+    theme: &'a Theme,
+    entries: Vec<Seasonal<[f32; 4]>>,
+    index: HashMap<Paint, u8>,
+}
+
+impl<'a> PaletteBuilder<'a> {
+    fn new(theme: &'a Theme) -> Self {
+        let road = theme
+            .land
+            .ground
+            .get("street")
+            .and_then(|street| {
+                let first = |colors: &Vec<Rgb>| colors.first().copied();
+                Some(Seasonal {
+                    summer: first(&street.summer)?,
+                    autumn: first(&street.autumn)?,
+                    winter: first(&street.winter)?,
+                    spring: first(&street.spring)?,
+                })
+            })
+            .unwrap_or_else(|| Seasonal::all(Rgb::new(104, 104, 104)));
+        let mut palette = PaletteBuilder { theme, entries: Vec::new(), index: HashMap::new() };
+        palette.entries.push(road.map(|c| c.linear()));
+        palette.entries.push(Seasonal::all(WINDOW_GLASS.linear()));
+        palette.index.insert(Paint::Window, palette::WINDOW);
+        palette
+    }
+
+    fn entry(&mut self, paint: &Paint) -> u8 {
+        if let Some(&index) = self.index.get(paint) {
+            return index;
+        }
+        let colors = match paint {
+            Paint::Roof { style, tone, dark } => {
+                let roof = Cell::Roof { style: *style, tone: *tone, shade: Shade::Flat, level: 0 };
+                let k = if *dark { 0.8 } else { 1.0 };
+                let season = |season| {
+                    let [r, g, b, a] = Rgb(self.theme.cell_color(roof, season)).linear();
+                    [r * k, g * k, b * k, a]
+                };
+                Seasonal {
+                    summer: season(Season::Summer),
+                    autumn: season(Season::Autumn),
+                    winter: season(Season::Winter),
+                    spring: season(Season::Spring),
+                }
+            }
+            Paint::Color(rgb) => Seasonal::all(rgb.linear()),
+            Paint::Seasonal(colors) => colors.map(|c| c.linear()),
+            Paint::Window => unreachable!("windows have a fixed entry"),
+        };
+        let index = u8::try_from(self.entries.len()).expect("buildings use at most 254 colours");
+        self.entries.push(colors);
+        self.index.insert(paint.clone(), index);
+        index
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        write_u32(out, self.entries.len() as u32);
+        for season in SEASONS {
+            for entry in &self.entries {
+                for value in *entry.get(season) {
+                    write_f32(out, value);
+                }
+            }
+        }
+    }
+}
+
+/// The building on `site`, by its style's architect.
+fn build(theme: &Theme, site: &crate::generate::Site, elevation: &impl Fn([f32; 2]) -> f32) -> (crate::BuildingFootprint, Triangles) {
+    let spec = theme.spec(site.style);
+    let corners = crate::architect::rectangle(site.centre, site.axis, site.half);
+    let base = corners.iter().map(|&[x, y]| elevation([x, -y])).fold(f32::MIN, f32::max);
+    let lot = BuildingLot {
+        style: site.style,
+        spec,
+        centre: site.centre,
+        axis: site.axis,
+        half: site.half,
+        base,
+        eave: site.eave,
+        level: site.level,
+        tone: site.tone,
+        seed: site.seed,
+        barn: if site.barn { theme.land.farmstead.as_ref().map(|farm| farm.barn) } else { None },
     };
-    let mut colors = Vec::new();
-    for style in Style::ALL {
-        for tone in 0..4 {
-            let rgb = cell_color(
-                Cell::Roof {
-                    style,
-                    tone,
-                    shade: Shade::Flat,
-                    level: 0,
-                },
-                season,
-            )
-            .map(linear);
-            colors.push([rgb[0], rgb[1], rgb[2], 1.]);
-            colors.push([rgb[0] * 0.8, rgb[1] * 0.8, rgb[2] * 0.8, 1.]);
+    let mut out = Builder::new(&lot);
+    match spec.architect.as_ref().and_then(|name| theme.architects.get(name)) {
+        Some(architect) => architect.build(&lot, &mut out),
+        None => out.standard(&lot),
+    }
+    let top = out.triangles.iter().map(|t| t.0[2]).fold(base, f32::max);
+    let ring = corners.map(|[x, y]| [x, -y]).to_vec();
+    (crate::BuildingFootprint { rings: vec![ring], height: top - base, sample: 0 }, out.triangles)
+}
+
+/// A real building's footprint extruded to its height, flat-roofed.
+fn extrude(
+    building: &crate::BuildingFootprint,
+    style: Style,
+    tone: u8,
+    elevation: &impl Fn([f32; 2]) -> f32,
+    triangulator: &mut earcut::Earcut<f64>,
+    roof_indices: &mut Vec<usize>,
+) -> Triangles {
+    let roof = Paint::Roof { style, tone: tone % 4, dark: false };
+    let walls_paint = Paint::Roof { style, tone: tone % 4, dark: true };
+    let base = building.rings.iter().flatten().map(|p| elevation(*p)).fold(0., f32::max);
+    let mut vertices = Vec::new();
+    for triangle in crate::footprint::building_roof_triangles(&building.rings, triangulator, roof_indices) {
+        for p in triangle.into_iter().rev() {
+            vertices.push(([p[0], -p[1], base + building.height], [0., 0., 1.], roof.clone()));
         }
     }
-    let gray = linear(104);
-    colors.push([gray, gray, gray, 1.0]);
-    debug_assert_eq!(colors.len(), usize::from(crate::massing::WALL_PALETTE));
-    for rgb in crate::massing::Wall::COLORS {
-        let [r, g, b] = rgb.map(linear);
-        colors.push([r, g, b, 1.0]);
+    for ring in &building.rings {
+        let walls = crate::footprint::wall_outline(ring, elevation);
+        for i in 0..walls.len() {
+            let (a, za) = walls[i];
+            let (b, zb) = walls[(i + 1) % walls.len()];
+            let dx = b[0] - a[0];
+            let dy = -(b[1] - a[1]);
+            let length = dx.hypot(dy);
+            if length <= f32::EPSILON {
+                continue;
+            }
+            let normal = [-dy / length, dx / length, 0.];
+            let corners = [
+                [a[0], -a[1], za - 0.2],
+                [a[0], -a[1], base + building.height],
+                [b[0], -b[1], base + building.height],
+                [b[0], -b[1], zb - 0.2],
+            ];
+            for index in [0, 1, 2, 0, 2, 3] {
+                vertices.push((corners[index], normal, walls_paint.clone()));
+            }
+        }
     }
-    // Window glass: dark by day; the view lights it at night.
-    colors.push([linear(46), linear(56), linear(66), 1.0]);
+    vertices
+}
+
+/// The palette of bakes before `HTCITY10`, rearranged as
+/// [road, window, roofs..., walls...]; [`legacy_index`] maps their entries.
+fn legacy_palette(season: Season) -> Vec<[f32; 4]> {
+    let theme = crate::theme::builtin();
+    let mut colors = vec![Rgb::new(104, 104, 104).linear(), WINDOW_GLASS.linear()];
+    for style in 0..7 {
+        for tone in 0..4 {
+            let roof = Cell::Roof { style: Style(style), tone, shade: Shade::Flat, level: 0 };
+            let [r, g, b, a] = Rgb(theme.cell_color(roof, season)).linear();
+            colors.push([r, g, b, a]);
+            colors.push([r * 0.8, g * 0.8, b * 0.8, a]);
+        }
+    }
+    let walls = [
+        [226, 214, 188],
+        [232, 230, 222],
+        [214, 178, 118],
+        [212, 168, 150],
+        [158, 84, 62],
+        [196, 176, 140],
+        [150, 150, 146],
+        [96, 122, 140],
+    ];
+    colors.extend(walls.map(|c| Rgb(c).linear()));
     colors
 }
+
+/// Old palette entry to [`legacy_palette`] entry: roofs 0..56 moved up by
+/// two, road gray 56, early wall colours 57..65 and window 65.
+fn legacy_index(index: u8) -> Option<u8> {
+    match index {
+        0..56 => Some(index + 2),
+        56 => Some(palette::ROAD),
+        57..65 => Some(index + 1),
+        65 => Some(palette::WINDOW),
+        _ => None,
+    }
+}
+
 fn write_u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
@@ -969,12 +1268,12 @@ mod tests {
     fn baked_assets_preserve_ground_geometry_and_seasons() {
         let map = crate::fixtures::map();
         let map = &map;
-        let (terrain, massings, fields) = crate::generate_city(map, CITY_SEED);
+        let (terrain, massings, fields) = crate::generate_city(map, CITY_SEED, crate::theme::builtin());
         let bytes = bake_city(map);
         let mut previous_positions = None;
         for season in SEASONS {
             let city = load_city(&bytes, season).unwrap();
-            assert_eq!(city.ground, crate::render::ground_of(&fields.under, season));
+            assert_eq!(city.ground, crate::render::ground_of(&fields.under, &terrain.theme, season));
             assert_eq!(city.surface, crate::render::surface_of(&fields.under));
             let baked = city.fields.as_ref().expect("procedural cities bake their fields");
             assert_eq!(baked.ids, fields.ids);
@@ -1056,8 +1355,8 @@ mod tests {
             }
         }
         assert_ne!(
-            building_palette(Season::Summer),
-            building_palette(Season::Winter)
+            load_city(&bytes, Season::Summer).unwrap().palette,
+            load_city(&bytes, Season::Winter).unwrap().palette
         );
         for length in [0, 7, bytes.len() / 2, bytes.len() - 1] {
             assert!(load_city(&bytes[..length], Season::Summer).is_err());

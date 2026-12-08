@@ -1,0 +1,61 @@
+{
+  "default_style": "urban",
+  "styles": [
+    {
+      "id": "old_town", "layout": "terraced", "block": [7, 7], "height": [8, 10],
+      "roof_colors": ["#7ad8f0", "#b48ef0", "#f08ed0", "#d8f4ff"], "snow": false,
+      "walls": ["#7ad8f0"],
+      "architect": "crystal"
+    },
+    {
+      "id": "towers", "layout": "towers", "block": [15, 13], "height": [24, 40],
+      "roof_colors": ["#b48ef0", "#7ad8f0", "#e8d8ff", "#8e7af0"], "snow": false,
+      "walls": ["#b48ef0"],
+      "architect": "crystal"
+    },
+    {
+      "id": "urban", "layout": "perimeter", "block": [11, 10], "height": [8, 6],
+      "roofs": [{ "kind": "hip", "pitch": [35, 45] }],
+      "roof_colors": ["#6a4a8a", "#4a5a8a", "#7a4a7a", "#5a4a9a"],
+      "walls": ["#e8e0f0", "#d8d0e8", "#c8d8e8"],
+      "windows": { "bay": 3.2 }
+    },
+    {
+      "id": "suburb", "layout": "detached", "block": [10, 7], "height": [3, 3],
+      "roofs": [{ "kind": "hip", "pitch": [40, 50] }],
+      "roof_colors": ["#6a4a8a", "#4a5a8a", "#7a4a7a"],
+      "walls": ["#e8e0f0", "#d8d0e8"],
+      "windows": { "bay": 3.4, "blank": 0.3 }
+    },
+    {
+      "id": "village", "layout": "detached", "block": [10, 7], "reach": [55, 55], "height": [3, 3],
+      "roofs": [{ "kind": "hip", "pitch": [40, 50] }],
+      "roof_colors": ["#6a4a8a", "#4a5a8a", "#7a4a7a"],
+      "walls": ["#e8e0f0", "#d8d0e8"],
+      "windows": { "bay": 3.4, "blank": 0.3 }
+    },
+    {
+      "id": "campus", "layout": "campus", "block": [15, 13], "height": [12, 12],
+      "roof_colors": ["#d8f4ff", "#b48ef0"], "snow": false,
+      "walls": ["#d8f4ff"],
+      "architect": "crystal"
+    }
+  ],
+  "land": {
+    "ground": {
+      "grass": { "summer": ["#4a9a8a", "#529e90", "#44907e"], "autumn": ["#6a7a9a", "#72809e", "#647494"] },
+      "meadow": { "summer": ["#5aa494", "#62a89a", "#549a88"], "autumn": ["#7a86a4", "#808ca8", "#74809e"] },
+      "field": { "summer": ["#9ad0c0", "#b8a8e0", "#8ec4d8", "#d0b8e8"], "autumn": ["#8a7ab0", "#a088c0", "#7a8ab8", "#b098c8"] }
+    },
+    "trees_colors": {
+      "foliage": {
+        "summer": ["#5ad0c0", "#8ab0f0", "#c08ae0", "#4ab8b0"],
+        "autumn": ["#e08ac8", "#b07ae0", "#f0a8d8", "#9a6ad0"],
+        "spring": ["#8ae8d8", "#b8d0ff", "#f0c0f0", "#7ad8c8"]
+      },
+      "needles": "#3a8a90",
+      "bare_in_winter": false
+    },
+    "water": ["#3a2a6a", "#6a5aa8"]
+  }
+}

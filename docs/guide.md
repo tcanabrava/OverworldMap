@@ -1,8 +1,8 @@
 # User guide
 
 This guide walks through building a game map with the three crates, from a
-JSON description of a city to an interactive 3D view in Bevy. Every snippet
-is taken from the runnable example in
+JSON description of a city to an interactive 3D view in Bevy, and how to
+give it your own look. Most snippets come from the runnable example in
 [`crates/tmz_map_view/examples/riverside.rs`](../crates/tmz_map_view/examples/riverside.rs):
 
 ```sh
@@ -22,6 +22,7 @@ cargo run --release -p tmz_map_view --example riverside
 - [8. Routes, travel and fog](#8-routes-travel-and-fog)
 - [9. Light, seasons and weather](#9-light-seasons-and-weather)
 - [10. Route following without Bevy](#10-route-following-without-bevy)
+- [11. Themes: your own buildings and land](#11-themes-your-own-buildings-and-land)
 - [Performance](#performance)
 - [Troubleshooting](#troubleshooting)
 
@@ -103,6 +104,9 @@ belongs to a district through its `district` field. Styles:
 | `towers` | Glass high-rises on podiums, with parapets and rooftop plant rooms |
 | `suburb` | Detached houses with gardens |
 | `village` | Scattered houses |
+
+These are the built-in theme's styles. A theme can replace them with your
+own; see [section 11](#11-themes-your-own-buildings-and-land).
 
 Districts don't end at a hard line. Each block decides how built-up it is
 from the density around it, so buildings thin out and get lower towards the
@@ -192,8 +196,11 @@ fn main() {
 static CITY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/city.bin"));
 ```
 
-`baked::map_fingerprint(&map)` hashes everything the bake depends on. Use it
-as a cache key if you bake several maps.
+`baked::map_fingerprint(&map)` hashes everything in the map the bake depends
+on. Use it as a cache key if you bake several maps. With a theme, use
+`baked::bake_themed(&map, theme)` and combine the key with
+`theme.fingerprint()`. `baked::bake` with `BakeOptions` takes a theme, real
+geography and position overrides together.
 
 Re-bake when you upgrade the crates. Newer versions read older bakes, but
 not the other way round, and only a fresh bake gets the new generator. Since
@@ -482,6 +489,192 @@ while journey.advance(Duration::from_millis(16)).is_none() {
 same way `order_travel_path` does. `tmz_map::camera::CameraRig` provides a
 framerate-independent follow camera, with eye, target and up vectors for any
 renderer.
+
+## 11. Themes: your own buildings and land
+
+The built-in look is a European town. A **theme** replaces it: your own
+building styles, ground colours, trees, water and countryside. A medieval
+game, a Mars colony, a city of the future and a civilisation that builds
+with crystals all use the same generator, fed different themes:
+
+![The sample city in four themes](images/themes.jpg)
+
+```sh
+cargo run --release -p tmz_map_view --example riverside -- --theme medieval --castle old_33
+cargo run --release -p tmz_map_view --example riverside -- --theme mars
+cargo run --release -p tmz_map_view --example riverside -- --theme future
+cargo run --release -p tmz_map_view --example riverside -- --theme crystal
+```
+
+The four theme files are in
+[`examples/themes`](../crates/tmz_map_view/examples/themes). Start from the
+one closest to your game.
+
+There are three ways to change what stands on the map, from least to most
+work:
+
+| You want | Use |
+|---|---|
+| Different proportions, roofs, colours, land | A **theme** (JSON, no code) |
+| Shapes that aren't boxes with roofs: domes, crystals, ruins | An **architect** (Rust) |
+| One special building: a castle, a temple, a spaceport | A **landmark** (your own model) |
+
+### Themes
+
+A theme is JSON. Districts in the city file pick a style by `id`:
+
+```json
+{
+  "default_style": "hab",
+  "styles": [
+    {
+      "id": "hab", "layout": "perimeter", "block": [11, 10], "height": [9, 6],
+      "roofs": [{ "kind": "flat", "parapet": 0.6 }],
+      "roof_colors": ["#b8b2a8", "#a49e94"], "snow": false,
+      "walls": ["#dcd8d0", "#c8c4bc"],
+      "windows": { "kind": "bands" }
+    }
+  ],
+  "land": {
+    "farmland": false, "trees": false,
+    "ground": { "grass": ["#b4643c", "#a85a36", "#bc6e44"] },
+    "water": ["#6e8ca4", "#a8c4d8"]
+  }
+}
+```
+
+```rust
+use std::sync::Arc;
+use tmz_terrain::{baked::bake_themed, theme::Theme};
+
+let theme = Theme::from_json(&std::fs::read_to_string("assets/theme.json")?)?;
+theme.validate()?;                       // unknown styles, empty colour lists...
+let bytes = bake_themed(&map, Arc::new(theme));
+```
+
+Anything you leave out keeps its built-in value. A theme that lists `styles`
+replaces all the built-in styles, so give every district style your cities
+use. Unknown district styles fall back to `default_style`.
+
+**A style** (`StyleSpec`):
+
+| Field | Meaning |
+|---|---|
+| `id` | The name districts use in `style`. |
+| `layout` | How a block fills: `terraced` (narrow houses side by side), `perimeter` (around a courtyard), `towers` (one or two on a plaza), `campus` (hall and wing on lawns), `detached` (houses in gardens, longer blocks), `ruin`. |
+| `block` | Block size in texels of 3 map units, street included. |
+| `reach` | How far the style's places spread, in map units: ordinary places, then `street` places. |
+| `height` | Wall height at the district core: base and random extra. Buildings get lower towards the edge of town. |
+| `roofs` | Weighted choices: `{ "kind": "gable" / "hip" / "flat", "weight", "pitch": [min, max] degrees, "parapet" }`. |
+| `roof_colors` | One colour per tone; neighbours get different tones. |
+| `snow` | Snow on the roofs in winter. |
+| `walls` | Wall colours to choose from. |
+| `windows` | `{ "kind": "punched" / "bands" / "none", "bay": width, "shops": bool, "blank": share }`. |
+| `podium` | Tall buildings stand on a wider podium with a plant room on top. |
+| `architect` | Build this style with code instead; see below. |
+
+**The land** (`land`):
+
+| Field | Meaning |
+|---|---|
+| `farmland` | Fields, hedgerows and tracks outside town. Without, open ground. |
+| `farmstead` | `{ "style", "barn" }` for farm buildings in the fields, or `null`. |
+| `trees` | Forests, park trees and hedgerow trees. |
+| `ground` | Colours by ground kind: `grass`, `meadow`, `forest`, `field` (one per crop), `hedge`, `track`, `park`, `lawn`, `water`, `bank`, `street`, `avenue`, `tram`, `rail`, `bridge`, `plaza`, `yard`. Several colours are variations; `street` also colours the 3D roads. |
+| `snow_roofs` | Roof colours in winter, for styles with `snow`. |
+| `trees_colors` | `foliage` (four per season), `needles`, `bark`, `snow`, `bare_in_winter`. |
+| `water` | Deep and shallow water in the 3D view. |
+
+Theme-level `around` rules let a style take over near places of a given
+type, like the built-in campus around `university` places:
+`[{ "kind": "university", "style": "campus", "radius": 75 }]`.
+
+Colours are `"#rrggbb"` or `[r, g, b]`. Anything with seasons takes either
+one value for the whole year or
+`{ "summer": ..., "autumn": ..., "winter": ..., "spring": ... }`, where
+missing seasons copy summer.
+
+The bake stores every colour it uses, so the view needs nothing else: just
+load the bytes as usual. Combine `Theme::fingerprint()` with
+`baked::map_fingerprint(&map)` if you cache bakes.
+
+### Architects
+
+When boxes and roofs aren't enough, write an `Architect`. The generator still
+decides where buildings go: which blocks are built, each building's
+rectangle lined up with its street, and how tall the style wants it. Your
+code decides what stands there:
+
+```rust
+use tmz_terrain::architect::{Architect, Builder, BuildingLot, Paint};
+use tmz_terrain::theme::Rgb;
+
+struct Crystals;
+
+impl Architect for Crystals {
+    fn build(&self, lot: &BuildingLot, out: &mut Builder) {
+        let [x, y] = lot.centre;
+        let base = lot.corners(lot.half[1] * 0.3).map(|[x, y]| [x, y, lot.base]);
+        let tip = [x, y, lot.base + lot.eave * 2.0];
+        let glow = Paint::Color(Rgb::new(150, 220, 255));
+        for i in 0..4 {
+            out.face(&[base[i], base[(i + 1) % 4], tip], glow.clone());
+        }
+    }
+}
+
+let theme = Theme::from_json(&json)?.with_architect("crystal", Crystals);
+```
+
+A style uses it with `"architect": "crystal"`. What you get and can use:
+
+- `BuildingLot`: `centre`, `axis` (along the long side) and `half` sizes of the
+  rectangle; `base` (ground height) and `eave` (wall height the style asks
+  for); `level` (0 at the edge of town to 7 at a district core); `tone`;
+  `seed` and `roll(salt)` for stable randomness; the style's `spec`; and
+  `barn` for farm barns. `corners(inset)` gives the rectangle.
+- `Builder::face(points, paint)` adds a convex, planar polygon facing away
+  from the building. `prism(ring, z0, z1, walls, top)` extrudes a ring.
+  `standard(lot)` builds the built-in building, to start from it and add to it.
+- `Paint::Roof { style, tone, dark }` (the style's roof colour, snowy in
+  winter), `Paint::Color(rgb)`, `Paint::Seasonal(..)` and `Paint::Window`
+  (dark glass, lit at night).
+
+World coordinates are x east, y north, z up, in map units. Faces should stay
+inside the rectangle, or close to it. Buildings in one bake can use up to 254
+colours between them.
+
+Architects run at bake time, in your build script, so they cost nothing at
+runtime. The [`riverside` example](../crates/tmz_map_view/examples/riverside.rs)
+has a fuller crystal architect.
+
+### Landmarks
+
+For one-of-a-kind buildings, bring your own model. Mark the node as a
+landmark in the city file:
+
+```json
+{ "id": "keep", "name": "The Keep", "type": "castle", "pos": [40, -90],
+  "landmark": { "radius": 42, "height": 40 } }
+```
+
+The generator keeps a paved circle of `radius` clear around it. Roads still
+lead in, and no blocks, fields or trees are put there. `height` raises the
+navigation plane so pieces and labels clear your model. After the city
+loads, spawn the model at the node's baked place:
+
+```rust
+if let Some(place) = city.places.iter().find(|p| p.id == "keep") {
+    let [x, y, z] = place.position;
+    commands.spawn((
+        SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("castle.glb"))),
+        Transform::from_xyz(x, y, z - 2.0),
+    ));
+}
+```
+
+`place.position` is 2 units above the ground. The `--castle` flag of the
+example does this with Bevy shapes.
 
 ## Performance
 

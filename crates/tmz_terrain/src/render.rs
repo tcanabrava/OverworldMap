@@ -2,6 +2,7 @@
 
 use crate::cell::{Cell, Shade, Style};
 use crate::generate::Terrain;
+use crate::theme::Theme;
 use crate::noise::hash;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,50 +35,10 @@ fn pick(options: &[Rgb], i: u8) -> Rgb {
     options[i as usize % options.len()]
 }
 
-fn roof_color(style: Style, tone: u8, season: Season) -> Rgb {
-    if season == Season::Winter && style != Style::Towers {
-        return pick(&[[226, 230, 238], [214, 220, 230], [236, 238, 242]], tone);
-    }
-    match style {
-        Style::OldTown => pick(
-            &[
-                [88, 94, 110],
-                [104, 100, 112],
-                [166, 92, 66],
-                [96, 104, 118],
-            ],
-            tone,
-        ),
-        Style::Urban => pick(
-            &[
-                [176, 152, 132],
-                [150, 142, 138],
-                [186, 124, 92],
-                [132, 128, 134],
-            ],
-            tone,
-        ),
-        Style::Towers => pick(
-            &[
-                [112, 152, 192],
-                [88, 126, 166],
-                [150, 172, 194],
-                [70, 104, 140],
-            ],
-            tone,
-        ),
-        Style::Suburb | Style::Village => pick(
-            &[
-                [182, 92, 70],
-                [160, 82, 64],
-                [122, 112, 106],
-                [196, 112, 80],
-            ],
-            tone,
-        ),
-        Style::Campus => pick(&[[204, 198, 186], [178, 172, 166]], tone),
-        Style::Ruin => pick(&[[104, 94, 86], [84, 78, 74], [96, 82, 70]], tone),
-    }
+fn roof_color(theme: &Theme, style: Style, tone: u8, season: Season) -> Rgb {
+    let spec = theme.spec(style);
+    let tones = if season == Season::Winter && spec.snow { &theme.land.snow_roofs } else { &spec.roof_colors };
+    tones[tone as usize % tones.len()].0
 }
 
 fn tree_color(v: u8, season: Season) -> Rgb {
@@ -110,7 +71,53 @@ fn grass(season: Season, v: u8) -> Rgb {
     }
 }
 
+/// A cell's colour in the built-in theme. See [`Theme::cell_color`].
 pub fn cell_color(cell: Cell, season: Season) -> Rgb {
+    crate::theme::builtin().cell_color(cell, season)
+}
+
+impl Theme {
+    /// A cell's sRGB colour in `season`: the theme's ground colours where it
+    /// has them, the built-in ones otherwise.
+    pub fn cell_color(&self, cell: Cell, season: Season) -> Rgb {
+        let rgb = self.ground_color(cell, season).unwrap_or_else(|| raw_color(self, cell, season));
+        // Increase chroma in sRGB; keep neutral roads and seasonal snow neutral.
+        let luminance = rgb[0] as f32 * 0.2126 + rgb[1] as f32 * 0.7152 + rgb[2] as f32 * 0.0722;
+        rgb.map(|v| ((luminance + (v as f32 - luminance) * 1.35) * 1.03).clamp(0., 255.) as u8)
+    }
+
+    fn ground_color(&self, cell: Cell, season: Season) -> Option<Rgb> {
+        let (kinds, variant): (&[&str], u8) = match cell {
+            Cell::Grass(v) => (&["grass"], v),
+            Cell::Meadow(v) => (&["meadow", "grass"], v),
+            Cell::Forest(v) => (&["forest"], v),
+            Cell::Park(9) => (&["lawn", "grass"], 1),
+            Cell::Park(v) => (&["park", "forest"], v),
+            Cell::Hedge => (&["hedge"], 0),
+            Cell::Track => (&["track"], 0),
+            Cell::Field { crop, .. } => (&["field"], crop),
+            Cell::Water(_) => (&["water"], 0),
+            Cell::Bank => (&["bank"], 0),
+            Cell::Street => (&["street"], 0),
+            Cell::Avenue => (&["avenue"], 0),
+            Cell::Tram => (&["tram"], 0),
+            Cell::Rail { tie } => (&["rail"], u8::from(tie)),
+            Cell::Bridge => (&["bridge"], 0),
+            Cell::Plaza => (&["plaza"], 0),
+            Cell::Yard => (&["yard"], 0),
+            Cell::Roof { .. } => return None,
+        };
+        let colors = kinds.iter().find_map(|kind| self.ground(kind, season))?;
+        let base = colors[variant as usize % colors.len()].0;
+        Some(match cell {
+            Cell::Field { stripe: true, .. } => scale(base, 0.9),
+            Cell::Water(v) => scale(base, 1.0 + v as f32 * 0.05),
+            _ => base,
+        })
+    }
+}
+
+fn raw_color(theme: &Theme, cell: Cell, season: Season) -> Rgb {
     let winter = season == Season::Winter;
     let rgb = match cell {
         Cell::Grass(v) | Cell::Meadow(v) => grass(season, v),
@@ -205,7 +212,7 @@ pub fn cell_color(cell: Cell, season: Season) -> Rgb {
             }
         }
         Cell::Roof { style, shade, tone, .. } => {
-            let c = roof_color(style, tone, season);
+            let c = roof_color(theme, style, tone, season);
             match shade {
                 Shade::Flat => c,
                 Shade::Light => scale(c, 1.14),
@@ -213,9 +220,7 @@ pub fn cell_color(cell: Cell, season: Season) -> Rgb {
             }
         }
     };
-    // Increase chroma in sRGB; keep neutral roads and seasonal snow neutral.
-    let luminance = rgb[0] as f32 * 0.2126 + rgb[1] as f32 * 0.7152 + rgb[2] as f32 * 0.0722;
-    rgb.map(|v| ((luminance + (v as f32 - luminance) * 1.35) * 1.03).clamp(0., 255.) as u8)
+    rgb
 }
 
 /// What the ground is made of, for detail shading (noise, bumps). Season
@@ -264,7 +269,7 @@ impl Terrain {
     /// Ground beneath vector buildings and roads. Raster roofs and streets
     /// become neutral yards; water pixels become banks beneath the vector water surface.
     pub fn render_ground(&self, season: Season) -> Vec<u8> {
-        ground_of(&self.cells, season)
+        ground_of(&self.cells, &self.theme, season)
     }
 }
 
@@ -274,7 +279,7 @@ pub(crate) fn surface_of(cells: &[Cell]) -> Vec<u8> {
 }
 
 /// [`Terrain::render_ground`] for any cells.
-pub(crate) fn ground_of(cells: &[Cell], season: Season) -> Vec<u8> {
+pub(crate) fn ground_of(cells: &[Cell], theme: &Theme, season: Season) -> Vec<u8> {
     let mut out = Vec::with_capacity(cells.len() * 4);
     for cell in cells {
         let ground = if matches!(cell, Cell::Bridge | Cell::Water(_)) {
@@ -284,7 +289,7 @@ pub(crate) fn ground_of(cells: &[Cell], season: Season) -> Vec<u8> {
         } else {
             *cell
         };
-        out.extend_from_slice(&cell_color(ground, season));
+        out.extend_from_slice(&theme.cell_color(ground, season));
         out.push(255);
     }
     out
@@ -295,7 +300,7 @@ impl Terrain {
     pub fn render(&self, season: Season) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.cells.len() * 4);
         for (i, cell) in self.cells.iter().enumerate() {
-            let c = cell_color(*cell, season);
+            let c = self.theme.cell_color(*cell, season);
             // A little per-texel grain so flat areas don't look plastic.
             let grain = (hash(0xC0FFEE, i as i64, 0) % 13) as i16 - 6;
             for v in c {

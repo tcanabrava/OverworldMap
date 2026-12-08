@@ -1,0 +1,60 @@
+{
+  "default_style": "urban",
+  "styles": [
+    {
+      "id": "old_town", "layout": "perimeter", "block": [9, 9], "height": [6, 3],
+      "roofs": [{ "kind": "flat", "parapet": 0.4 }],
+      "roof_colors": ["#c4beb4", "#b4aea4", "#d0cac0", "#a8a298"], "snow": false,
+      "walls": ["#e6e2da", "#d4d0c8", "#c8c0b4"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "urban", "layout": "perimeter", "block": [11, 10], "height": [9, 6],
+      "roofs": [{ "kind": "flat", "parapet": 0.6 }],
+      "roof_colors": ["#b8b2a8", "#a49e94", "#c8c2b8", "#9a948a"], "snow": false,
+      "walls": ["#dcd8d0", "#c8c4bc", "#b0aca4"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "towers", "layout": "towers", "block": [15, 13], "height": [24, 40], "podium": true,
+      "roofs": [{ "kind": "flat", "parapet": 1.2 }],
+      "roof_colors": ["#9aa2aa", "#8a9298", "#aab0b6", "#7c848a"], "snow": false,
+      "walls": ["#5a6a7a", "#8a96a0", "#d8d4cc"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "suburb", "layout": "detached", "block": [10, 7], "height": [3, 2],
+      "roofs": [{ "kind": "flat", "parapet": 0.3 }],
+      "roof_colors": ["#d8d2c8", "#c8c2b8"], "snow": false,
+      "walls": ["#eeeae2", "#e0dcd4"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "village", "layout": "detached", "block": [10, 7], "reach": [55, 55], "height": [3, 2],
+      "roofs": [{ "kind": "flat", "parapet": 0.3 }],
+      "roof_colors": ["#d8d2c8", "#c8c2b8"], "snow": false,
+      "walls": ["#eeeae2", "#e0dcd4"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "campus", "layout": "campus", "block": [15, 13], "height": [8, 6],
+      "roofs": [{ "kind": "flat", "parapet": 0.8 }],
+      "roof_colors": ["#b8b2a8", "#a49e94"], "snow": false,
+      "walls": ["#d0ccc4", "#5a6a7a"],
+      "windows": { "kind": "bands" }
+    }
+  ],
+  "land": {
+    "farmland": false,
+    "trees": false,
+    "ground": {
+      "grass": { "summer": ["#b4643c", "#a85a36", "#bc6e44"], "winter": ["#c89a84", "#bc8e78", "#d0a48e"] },
+      "lawn": ["#c07a52"],
+      "bank": ["#8c5238"],
+      "water": ["#9ab4c8"],
+      "street": ["#7a6258"], "avenue": ["#86706a"], "tram": ["#6a5a54"],
+      "plaza": ["#a08070"], "yard": ["#9a7060"]
+    },
+    "water": ["#6e8ca4", "#a8c4d8"]
+  }
+}

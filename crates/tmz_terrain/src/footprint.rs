@@ -393,12 +393,13 @@ mod tests {
             height,
             origin: [0.0; 2],
             texel: 1.0,
+            theme: crate::theme::builtin().clone(),
             cells: (0..height)
                 .flat_map(|y| (0..width).map(move |x| (x, y)))
                 .map(|(x, y)| {
                     if filled(x, y) {
                         Cell::Roof {
-                            style: Style::Urban,
+                            style: Style::URBAN,
                             tone: 0,
                             shade: Shade::Flat,
                             level: Cell::MAX_LEVEL,

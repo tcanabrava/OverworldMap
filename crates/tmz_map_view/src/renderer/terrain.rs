@@ -19,7 +19,7 @@ use bevy::{
     render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
     shader::ShaderRef,
 };
-use tmz_terrain::{Cell, Season, baked::BakedFields, cell_color};
+use tmz_terrain::{Season, baked::{BakedFields, SceneColors}};
 
 /// Field table entries per row of its texture.
 const TABLE_WIDTH: u32 = 2048;
@@ -130,14 +130,11 @@ pub fn material(
     surface: Handle<Image>,
     fields: FieldImages,
     texel: f32,
+    colors: &SceneColors,
     season: Season,
 ) -> TerrainMaterial {
     let snow = if season == Season::Winter { 1.0 } else { 0.0 };
-    let linear = |cell: Cell, w: f32| {
-        let [r, g, b] = cell_color(cell, season);
-        let c = Color::srgb_u8(r, g, b).to_linear();
-        Vec4::new(c.red, c.green, c.blue, w)
-    };
+    let linear = |[r, g, b, _]: [f32; 4], w: f32| Vec4::new(r, g, b, w);
     ExtendedMaterial {
         base: StandardMaterial {
             base_color_texture: Some(ground.clone()),
@@ -152,10 +149,10 @@ pub fn material(
             field_uv: fields.uv,
             field_table: fields.table,
             field_colors: [
-                linear(Cell::Hedge, texel),
-                linear(Cell::Track, if fields.enabled { 1.0 } else { 0.0 }),
+                linear(colors.hedge, texel),
+                linear(colors.track, if fields.enabled { 1.0 } else { 0.0 }),
                 Vec4::new(fields.step, 0.0, 0.0, 0.0),
-                linear(Cell::Yard, 0.0),
+                linear(colors.yard, 0.0),
             ],
         },
     }

@@ -77,6 +77,24 @@ clicks, routes, travel, fog, lighting and performance. The
 [changelog](CHANGELOG.md) lists what changed between versions, and
 [references](docs/references.md) the papers the generator builds on.
 
+## Your own look
+
+The built-in look is a European town. Themes replace it, and the generator
+stays the same: a medieval town with your own castle, a Mars colony, a city
+of the future, or crystal spires from a few lines of Rust.
+
+![The sample city in four themes](docs/images/themes.jpg)
+
+```sh
+cargo run --release -p tmz_map_view --example riverside -- --theme medieval --castle old_33
+cargo run --release -p tmz_map_view --example riverside -- --theme crystal
+```
+
+A theme is JSON: building styles (layout, heights, roofs, walls, windows)
+and land (ground colours, fields, trees, water). Code-built styles and
+landmarks for your own models cover the rest. See
+[section 11 of the guide](docs/guide.md#11-themes-your-own-buildings-and-land).
+
 ## Gallery
 
 | Night | Winter |

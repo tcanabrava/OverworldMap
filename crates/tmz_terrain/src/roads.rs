@@ -360,6 +360,7 @@ mod tests {
             texel: 3.,
             width: 100,
             height: 100,
+            theme: crate::theme::builtin().clone(),
             cells: (0..100)
                 .flat_map(|y| {
                     (0..100).map(move |x| {

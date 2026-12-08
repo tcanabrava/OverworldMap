@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use tmz_terrain::{
     Season,
-    baked::{BakedPlace, GroundMesh, building_palette, load_city},
+    baked::{BakedPlace, GroundMesh, load_city, palette::ROAD},
     street_routes::StreetRoutes,
 };
 use std::borrow::Cow;
@@ -157,7 +157,7 @@ pub fn update_city(
     let ground_material =
         materials
             .terrain
-            .add(terrain_material(image.clone(), surface.clone(), fields, texel, season));
+            .add(terrain_material(image.clone(), surface.clone(), fields, texel, &city.colors, season));
     let mut handles = Vec::new();
     for tile in ground_tiles(city.ground_mesh) {
         let mut ground = Mesh::new(
@@ -203,8 +203,11 @@ pub fn update_city(
             ..
         } = &mut materials;
         let material = water_handle
-            .get_or_insert_with(|| water.add(water::material()))
+            .get_or_insert_with(|| water.add(water::material(city.colors.water)))
             .clone();
+        if let Some(mut existing) = water.get_mut(&material) {
+            existing.extension.colors = city.colors.water.map(Vec4::from);
+        }
         commands.spawn((
             CityTerrain,
             Mesh3d(handle.clone()),
@@ -215,14 +218,14 @@ pub fn update_city(
         ));
         handles.push(handle);
     }
-    let palette = building_palette(season);
+    let palette = std::mem::take(&mut city.palette);
     let mut road_material = None;
     for baked in city.meshes {
         if !baked.indices.is_empty() {
             // Indexed road batches all use one palette entry. Store it once in
             // the material and move the baked buffers directly into the mesh.
             let material = road_material.get_or_insert_with(|| {
-                let [r, g, b, a] = palette[56];
+                let [r, g, b, a] = palette[ROAD as usize];
                 materials.standard.add(StandardMaterial {
                     base_color: Color::linear_rgba(r, g, b, a),
                     perceptual_roughness: 0.9,
@@ -292,7 +295,7 @@ pub fn update_city(
         }
         handles.push(handle);
     }
-    for mesh in forest::meshes(&city.trees, season) {
+    for mesh in forest::meshes(&city.trees, season, &city.colors.trees) {
         let bounds = mesh.get_aabb().expect("forest stand has vertices");
         let handle = meshes.add(mesh);
         commands.spawn((

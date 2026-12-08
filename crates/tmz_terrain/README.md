@@ -30,6 +30,10 @@ Preview any city file as PPM images:
 cargo run --release -p tmz_terrain --example preview -- city.json out_dir/
 ```
 
+Your own look: a `theme::Theme` (JSON) replaces the building styles,
+ground, trees and water; an `architect::Architect` builds styles in code
+(domes, crystals); landmark nodes keep ground clear for your own models.
+
 `real::RealCity` and `baked::bake_city_with_sources` put a gameplay graph on
 real elevation and building data. See the [user guide](https://github.com/tcanabrava/OverworldMap/blob/main/docs/guide.md).
 

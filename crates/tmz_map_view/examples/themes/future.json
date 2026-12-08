@@ -1,0 +1,52 @@
+{
+  "default_style": "urban",
+  "styles": [
+    {
+      "id": "old_town", "layout": "perimeter", "block": [9, 9], "height": [12, 12],
+      "roofs": [{ "kind": "flat", "parapet": 0.6 }],
+      "roof_colors": ["#e8ecf0", "#d4dae0", "#c0e0e0", "#dce4ea"], "snow": false,
+      "walls": ["#f2f4f6", "#e4e8ec", "#5a8a9a"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "urban", "layout": "perimeter", "block": [11, 10], "height": [18, 24],
+      "roofs": [{ "kind": "flat", "parapet": 0.8 }],
+      "roof_colors": ["#dce4ea", "#b8d8d8", "#e8ecf0", "#c4ccd4"], "snow": false,
+      "walls": ["#f2f4f6", "#4e7a8a", "#e4e8ec", "#38606e"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "towers", "layout": "towers", "block": [15, 13], "height": [50, 110], "podium": true,
+      "roofs": [{ "kind": "flat", "parapet": 1.6 }],
+      "roof_colors": ["#9ad0d8", "#7ab8c4", "#b8e0e6", "#6aa0ac"], "snow": false,
+      "walls": ["#3e6e7e", "#5a8a9a", "#2e5866"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "suburb", "layout": "detached", "block": [10, 7], "height": [5, 3],
+      "roofs": [{ "kind": "flat", "parapet": 0.4 }],
+      "roof_colors": ["#eef2f4", "#d8e4e8"], "snow": false,
+      "walls": ["#f6f8fa", "#e8ecf0"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "village", "layout": "detached", "block": [10, 7], "reach": [55, 55], "height": [5, 3],
+      "roofs": [{ "kind": "flat", "parapet": 0.4 }],
+      "roof_colors": ["#eef2f4", "#d8e4e8"], "snow": false,
+      "walls": ["#f6f8fa", "#e8ecf0"],
+      "windows": { "kind": "bands" }
+    },
+    {
+      "id": "campus", "layout": "campus", "block": [15, 13], "height": [10, 8],
+      "roofs": [{ "kind": "flat", "parapet": 0.8 }],
+      "roof_colors": ["#b8e0e6", "#dce4ea"], "snow": false,
+      "walls": ["#f2f4f6", "#4e7a8a"],
+      "windows": { "kind": "bands" }
+    }
+  ],
+  "land": {
+    "ground": {
+      "street": ["#5a6066"], "avenue": ["#646a72"], "plaza": ["#c8ccd0"], "yard": ["#b0b6bc"]
+    }
+  }
+}

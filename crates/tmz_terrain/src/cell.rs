@@ -1,46 +1,25 @@
 //! What one texel of terrain is.
 
-/// Building styles, one per district (from the city file), plus a few
-/// special ones around named places.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Style {
-    /// Dense old houses with slate and tile roofs (Ville Haute, Grund...).
-    OldTown,
-    /// City blocks (Gare, Bonnevoie...).
-    Urban,
-    /// Big glass office towers (Kirchberg, Cloche d'Or).
-    Towers,
-    /// Detached houses with gardens.
-    Suburb,
-    /// Small villages along the train line.
-    Village,
-    /// University buildings among lawns.
-    Campus,
-    /// Abandoned buildings: broken, dark roofs.
-    Ruin,
-}
+/// A building style: an index into the [`Theme`](crate::theme::Theme)'s
+/// styles. The constants name the built-in theme's styles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Style(pub u8);
 
 impl Style {
-    /// Every style, in declaration order (`style as usize` indexes it).
-    pub const ALL: [Style; 7] = [
-        Style::OldTown,
-        Style::Urban,
-        Style::Towers,
-        Style::Suburb,
-        Style::Village,
-        Style::Campus,
-        Style::Ruin,
-    ];
-
-    pub fn from_id(id: &str) -> Self {
-        match id {
-            "old_town" => Style::OldTown,
-            "towers" => Style::Towers,
-            "suburb" => Style::Suburb,
-            "village" => Style::Village,
-            _ => Style::Urban,
-        }
-    }
+    /// Built-in theme: dense old houses with slate and tile roofs.
+    pub const OLD_TOWN: Style = Style(0);
+    /// Built-in theme: perimeter city blocks.
+    pub const URBAN: Style = Style(1);
+    /// Built-in theme: glass towers.
+    pub const TOWERS: Style = Style(2);
+    /// Built-in theme: detached houses with gardens.
+    pub const SUBURB: Style = Style(3);
+    /// Built-in theme: small villages.
+    pub const VILLAGE: Style = Style(4);
+    /// Built-in theme: university buildings among lawns.
+    pub const CAMPUS: Style = Style(5);
+    /// Built-in theme: abandoned buildings.
+    pub const RUIN: Style = Style(6);
 }
 
 /// Roof edges are lit or shaded for a fake-3D look.

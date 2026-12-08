@@ -5,6 +5,23 @@
 A new procedural city generator. Re-bake your cities: 0.2 reads 0.1 bakes,
 but only a fresh bake gets the new look, and 0.1 can't read 0.2 bakes.
 
+### Themes
+
+- `theme::Theme` describes what a city is built of: your own building styles
+  (layout, block size, heights, weighted roofs, roof and wall colours,
+  windows, podiums) and land (ground colours by kind, farmland, farmsteads,
+  trees and their colours, water). Themes load from JSON
+  (`Theme::from_json`) and bake with `baked::bake_themed` or `baked::bake`
+  with `BakeOptions`. The built-in theme is `Theme::default()` and bakes
+  exactly as before.
+- `architect::Architect` builds a style's buildings in code: the generator
+  gives each lot's rectangle, base and height; `Builder` takes faces in
+  `Paint`s and can start from the built-in building (`Builder::standard`).
+- Landmarks: a node's `landmark: { radius, height }` keeps a paved circle
+  clear for the game's own model and raises the navigation plane over it.
+- The example takes `--theme medieval|mars|future|crystal|FILE` and
+  `--castle NODE`.
+
 ### Towns
 
 - Districts blend along a density gradient instead of ending at a hard
@@ -34,8 +51,17 @@ but only a fresh bake gets the new look, and 0.1 can't read 0.2 bakes.
 
 ### API
 
+- `Style` is now an index into the theme's styles (`Style::OLD_TOWN` and
+  friends name the built-in ones), replacing the fixed enum.
 - `Cell::Roof` has a `level` (how built-up its block is); `Cell::Track` is
   new.
+- Bakes carry their colours: `BakedCity::palette` (building and road colours
+  for the loaded season; fixed entries in `baked::palette`) and
+  `BakedCity::colors` (water, hedges, tracks, yards, trees).
+  `baked::building_palette` is gone.
+- `generate_themed`, `Theme::cell_color` (the free `cell_color` uses the
+  built-in theme).
+- `tmz_map::MapNode::landmark` and `tmz_map::Landmark`.
 - `baked::BakedCity::fields` and `baked::BakedFields` hold the field layout;
   `baked::WINDOW_PALETTE` marks window panes in building meshes.
 - Baked format `HTCITY10`. `load_city` still reads `HTCITY07` to `HTCITY09`.

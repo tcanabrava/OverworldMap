@@ -6,6 +6,8 @@ import bevy_pbr::render::{
 };
 struct Water { waves: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> water: Water;
+struct WaterColors { deep: vec4<f32>, shallow: vec4<f32> }
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> colors: WaterColors;
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -16,7 +18,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let slope = vec2<f32>(cos(a)*0.34-cos(b)*0.17, cos(a)*0.19+cos(b)*0.43);
     pbr.N = normalize(pbr.N + vec3<f32>(slope*water.waves.x,0.0));
     let ripple = 0.5+0.25*(sin(a)+sin(b));
-    pbr.material.base_color = vec4<f32>(mix(vec3<f32>(0.008,0.12,0.29), vec3<f32>(0.018,0.33,0.47),ripple),1.0);
+    pbr.material.base_color = vec4<f32>(mix(colors.deep.rgb, colors.shallow.rgb, ripple),1.0);
     // Small moving highlights, broad enough to survive distant map views.
     let glint=pow(max(0.0,sin(a)*sin(b)),12.0)*0.08;
     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb+vec3<f32>(glint),1.0);

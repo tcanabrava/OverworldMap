@@ -39,7 +39,7 @@ jobs:
         run: cargo build --release --workspace --all-targets --locked
 
       - name: Unit tests
-        run: cargo test --release --workspace --lib --locked
+        run: cargo test --release --workspace --lib --tests --locked
 
       - name: Doc tests
         run: cargo test --release --workspace --doc --locked

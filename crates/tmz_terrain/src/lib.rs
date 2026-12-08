@@ -7,6 +7,14 @@
 //! with a [`Season`] for ground pixels, or [`baked::bake_city`] for a reusable
 //! renderer asset.
 //!
+//! # Your own look
+//!
+//! A [`theme::Theme`] sets the building styles and the land: load one from
+//! JSON and bake with [`baked::bake_themed`]. Styles that need shapes other
+//! than boxes and roofs name an [`architect::Architect`], code you register
+//! on the theme. Landmark nodes (`tmz_map::Landmark`) keep ground clear for
+//! your own models.
+//!
 //! # Geographic city
 //!
 //! Load a prepared crop with [`real::RealCity::load`]. Choose the bake
@@ -23,6 +31,7 @@
 //! [`baked::load_city_bounds`] to read only the extent.
 
 pub mod anchors;
+pub mod architect;
 pub mod baked;
 mod cell;
 mod footprint;
@@ -38,10 +47,11 @@ mod render;
 mod street_grid;
 pub mod roads;
 pub mod street_routes;
+pub mod theme;
 
 pub use cell::{Cell, Shade, Style};
 pub use footprint::{BuildingFootprint, roof_triangles};
-pub use generate::{Terrain, generate};
+pub use generate::{Terrain, generate, generate_themed};
 pub(crate) use generate::generate_city;
 pub use render::{Season, Surface, cell_color};
 

@@ -21,9 +21,10 @@
 //! roads and rivers.
 
 use crate::cell::{Cell, Style};
+use crate::theme::Theme;
+use std::sync::Arc;
 use crate::geom::{Grid, P, dist2, seg_dist};
 use crate::lots::{self, Lot};
-use crate::massing::Massing;
 use crate::street_grid::{Frame, StreetGrid};
 use std::collections::HashMap;
 use crate::noise::{fbm, hash, hash01, smoothstep, value};
@@ -43,6 +44,8 @@ pub struct Terrain {
     pub width: usize,
     pub height: usize,
     pub cells: Vec<Cell>,
+    /// What the cells' styles and colours mean.
+    pub theme: Arc<Theme>,
 }
 
 impl Terrain {
@@ -68,18 +71,21 @@ struct NodeInfo {
     style: Style,
     /// Rotation of the district's street grid, so neighbourhoods don't align.
     angle: f32,
-    /// Campus around universities, ruins around squats.
+    /// A style that takes over nearby (the theme's `around`).
     special: Option<(Style, f32)>,
 }
 
 /// Everything the per-texel classification needs.
 struct Ctx {
     seed: u64,
+    theme: Arc<Theme>,
     nodes: Vec<NodeInfo>,
     grid: Grid,
     rivers: Vec<(P, P)>,
     forests: Vec<(P, f32)>,
     parks: Vec<(P, f32)>,
+    /// Clear circles for the game's own models.
+    landmarks: Vec<(P, f32)>,
     /// Roads and riverbanks the street grid lines up with nearby.
     guides: Vec<Guide>,
 }
@@ -126,7 +132,12 @@ impl Guide {
 
 /// Builds the terrain for a map. Deterministic for a given `seed`.
 pub fn generate(map: &Map, seed: u64) -> Terrain {
-    generate_city(map, seed).0
+    generate_city(map, seed, crate::theme::builtin()).0
+}
+
+/// [`generate`] with your own [`Theme`].
+pub fn generate_themed(map: &Map, seed: u64, theme: &Arc<Theme>) -> Terrain {
+    generate_city(map, seed, theme).0
 }
 
 /// Fields as shapes, for a renderer that draws their edges sharp instead
@@ -185,7 +196,7 @@ impl From<Cell> for Texel {
 }
 
 /// The terrain and its buildings as 3D shapes.
-pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>, FieldLayer) {
+pub(crate) fn generate_city(map: &Map, seed: u64, theme: &Arc<Theme>) -> (Terrain, Vec<Site>, FieldLayer) {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for n in &map.nodes {
         for k in 0..2 {
@@ -202,28 +213,25 @@ pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>, Fie
     let height = (size[1] / TEXEL).ceil() as usize;
 
     let style_of = |district: &Option<String>| {
-        map.districts
-            .iter()
-            .find(|d| Some(&d.id) == district.as_ref())
-            .and_then(|d| d.style.as_deref())
-            .map(Style::from_id)
-            .unwrap_or(Style::Urban)
+        theme.style(
+            map.districts
+                .iter()
+                .find(|d| Some(&d.id) == district.as_ref())
+                .and_then(|d| d.style.as_deref()),
+        )
     };
     let nodes: Vec<NodeInfo> = map
         .nodes
         .iter()
         .map(|n| {
             let style = style_of(&n.district);
-            let sigma = match (style, n.kind.as_str()) {
-                (Style::Village, _) => 55.0,
-                (_, "street") => 72.0,
-                _ => 92.0,
-            };
-            let special = match n.kind.as_str() {
-                "university" => Some((Style::Campus, 75.0)),
-                "abandoned" => Some((Style::Ruin, 30.0)),
-                _ => None,
-            };
+            let reach = theme.spec(style).reach;
+            let sigma = if n.kind == "street" { reach[1] } else { reach[0] };
+            let special = theme
+                .around
+                .iter()
+                .find(|a| a.kind == n.kind)
+                .and_then(|a| Some((theme.style_named(&a.style)?, a.radius)));
             let district = n.district.as_deref().unwrap_or("");
             let id_hash = district.bytes().fold(0i64, |h, b| h.wrapping_mul(31).wrapping_add(b as i64));
             let angle = (hash01(seed ^ 41, id_hash, 0) - 0.5) * 0.9;
@@ -241,12 +249,14 @@ pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>, Fie
     guides.extend(rivers.iter().map(|&(a, b)| Guide::new(a, b, 60.0, 1.0)));
     let ctx = Ctx {
         seed,
+        theme: theme.clone(),
         grid: Grid::new(&points, origin, size, 160.0),
         nodes,
         rivers,
         guides,
         forests: map.areas.iter().filter(|a| a.kind == "forest").map(|a| (a.pos, a.radius)).collect(),
         parks: map.areas.iter().filter(|a| a.kind == "park").map(|a| (a.pos, a.radius)).collect(),
+        landmarks: map.nodes.iter().filter_map(|n| Some((n.pos, n.landmark?.radius))).collect(),
     };
 
     let roads = rasterize_roads(map, origin, width, height);
@@ -301,7 +311,19 @@ pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>, Fie
             let i = y * width + x;
             let lot = lots[i];
             let p = to_map(x as f32 + 0.5, y as f32 + 0.5);
-            let texel = ctx.classify(p, roads[i], lot, uv[i], &land);
+            let mut texel = ctx.classify(p, roads[i], lot, uv[i], &land);
+            if !theme.land.trees {
+                // No trees: forests open up, parks become lawns.
+                let clear = |cell: Cell| match cell {
+                    Cell::Forest(v) => Cell::Meadow(v % 3),
+                    Cell::Park(_) => Cell::Park(9),
+                    cell => cell,
+                };
+                texel.cell = clear(texel.cell);
+                if let Some(field) = &mut texel.field {
+                    field.1 = clear(field.1);
+                }
+            }
             if let Some(key) = texel.building {
                 let next = keys.len() as u32;
                 owners[i] = *keys.entry(key).or_insert(next);
@@ -326,14 +348,30 @@ pub(crate) fn generate_city(map: &Map, seed: u64) -> (Terrain, Vec<Massing>, Fie
         }
         barns
     };
-    let terrain = Terrain { origin, texel: TEXEL, width, height, cells };
-    let buildings = massings(&terrain, &owners, &barns, &streets, seed);
+    let terrain = Terrain { origin, texel: TEXEL, width, height, cells, theme: theme.clone() };
+    let buildings = sites(&terrain, &owners, &barns, &streets, seed);
     (terrain, buildings, FieldLayer { lattice: streets.lattice(), ids, under, fields })
+}
+
+/// Where a building stands, before an architect builds it.
+#[derive(Clone, Debug)]
+pub(crate) struct Site {
+    pub style: Style,
+    /// World coordinates (y up): centre, unit axis along the long side,
+    /// half length and width.
+    pub centre: P,
+    pub axis: P,
+    pub half: P,
+    pub eave: f32,
+    pub level: u8,
+    pub tone: u8,
+    pub seed: u64,
+    pub barn: bool,
 }
 
 /// One building per connected group of texels with the same owner (a road
 /// can cut a building in two), lined up with the street grid there.
-fn massings(terrain: &Terrain, owners: &[u32], barns: &[bool], streets: &StreetGrid, seed: u64) -> Vec<Massing> {
+fn sites(terrain: &Terrain, owners: &[u32], barns: &[bool], streets: &StreetGrid, seed: u64) -> Vec<Site> {
     let (width, height) = (terrain.width, terrain.height);
     let mut seen = vec![false; owners.len()];
     let mut buildings = Vec::new();
@@ -373,7 +411,7 @@ fn massings(terrain: &Terrain, owners: &[u32], barns: &[bool], streets: &StreetG
         let axis = [ur - ul, ud - uu];
         let axis = if axis[0].hypot(axis[1]) > 1e-6 { axis } else { [1.0, 0.0] };
         let id = hash(seed ^ 0xB11D, owner as i64, start as i64);
-        let eave = crate::height::instance_height(style, level, hash01(seed ^ 0xB11D, owner as i64, 0));
+        let eave = crate::height::instance_height(terrain.theme.spec(style), level, hash01(seed ^ 0xB11D, owner as i64, 0));
         let points: Vec<P> = group
             .iter()
             .map(|&i| {
@@ -381,8 +419,8 @@ fn massings(terrain: &Terrain, owners: &[u32], barns: &[bool], streets: &StreetG
                 [terrain.origin[0] + x * terrain.texel, terrain.origin[1] + y * terrain.texel]
             })
             .collect();
-        let massing = Massing::new(&points, axis, terrain.texel, style, tone, eave, id);
-        buildings.push(if barns[owner as usize] { massing.barn() } else { massing });
+        let (centre, axis, half) = crate::massing::rectangle_of(&points, axis, terrain.texel);
+        buildings.push(Site { style, centre, axis, half, eave, level, tone: tone % 4, seed: id, barn: barns[owner as usize] });
     }
     buildings
 }
@@ -427,7 +465,8 @@ struct Land {
 
 struct Plan {
     built: bool,
-    /// Street pattern (suburbs skip every second cross street).
+    /// Whose street pattern (detached layouts skip every second cross
+    /// street).
     grid: Style,
     /// Whose buildings fill it.
     style: Style,
@@ -441,12 +480,12 @@ struct Plan {
 struct Influence {
     /// How built-up the point is (0..1): the strongest node's falloff.
     density: f32,
-    /// Summed falloff of every nearby node, per style (`style as usize`).
-    weights: [f32; Style::ALL.len()],
+    /// Summed falloff of every nearby node, per style (`style.0`).
+    weights: Vec<f32>,
     /// Street grid style and rotation of the strongest node.
     grid: Style,
     angle: f32,
-    /// Campus around universities, ruins around squats.
+    /// A style that takes over here (the theme's `around`).
     special: Option<Style>,
 }
 
@@ -459,10 +498,10 @@ impl Influence {
             return self.grid;
         }
         let mut left = roll * total;
-        for (style, weight) in Style::ALL.into_iter().zip(self.weights) {
+        for (i, weight) in self.weights.iter().enumerate() {
             left -= weight;
             if left < 0.0 {
-                return style;
+                return Style(i as u8);
             }
         }
         self.grid
@@ -473,8 +512,8 @@ impl Ctx {
     fn influence(&self, p: P) -> Influence {
         let mut influence = Influence {
             density: 0.0,
-            weights: [0.0; Style::ALL.len()],
-            grid: Style::Urban,
+            weights: vec![0.0; self.theme.styles.len()],
+            grid: self.theme.style(None),
             angle: 0.0,
             special: None,
         };
@@ -482,7 +521,7 @@ impl Ctx {
             let n = &self.nodes[i];
             let d2 = dist2(p, n.pos);
             let v = (-d2 / (2.0 * n.sigma * n.sigma)).exp();
-            influence.weights[n.style as usize] += v;
+            influence.weights[n.style.0 as usize] += v;
             if v > influence.density {
                 influence.density = v;
                 influence.grid = n.style;
@@ -502,7 +541,7 @@ impl Ctx {
     /// the grid turns gradually between districts but keeps each core's own.
     fn frame(&self, p: P) -> Frame {
         // A faint default keeps the field defined in open country.
-        let (default_w, default_h) = lots::block_size(Style::Urban);
+        let (default_w, default_h) = lots::block_size(self.theme.spec(self.theme.style(None)));
         let mut total = 1e-6;
         let mut frame = Frame { angle: 0.0, width: default_w as f32 * total, height: default_h as f32 * total, stiffness: 0.0 };
         let mut strongest = 0.0f32;
@@ -510,7 +549,7 @@ impl Ctx {
             let n = &self.nodes[i];
             let reach = 1.3 * n.sigma;
             let v = (-dist2(p, n.pos) / (2.0 * reach * reach)).exp();
-            let (w, h) = lots::block_size(n.style);
+            let (w, h) = lots::block_size(self.theme.spec(n.style));
             total += v;
             strongest = strongest.max(v);
             frame.angle += v * n.angle;
@@ -555,7 +594,7 @@ impl Ctx {
         let style = block.pick(hash01(seed ^ 41, bx, by));
         // A block borrowed from a neighbouring district is only as
         // intense as that district's influence here: no lone towers.
-        let own = density.min(block.weights[style as usize]);
+        let own = density.min(block.weights[style.0 as usize]);
         Plan {
             built: hash01(seed ^ 37, bx, by) < smoothstep(0.2, 0.46, density),
             grid: block.grid,
@@ -602,6 +641,7 @@ impl Ctx {
             3 => Some(Cell::Tram),
             4 => Some(Cell::Rail { tie: (x + y) % 3 == 0 }),
             _ if river < 11.0 => Some(Cell::Bank),
+            _ if self.landmarks.iter().any(|(c, r)| dist2(p, *c) < r * r) => Some(Cell::Plaza),
             _ if Self::in_area(&self.parks, p) > 0.0 => Some(Cell::Park(tree_variation(seed, x, y, 0.35))),
             _ => None,
         };
@@ -609,7 +649,9 @@ impl Ctx {
             return cell.into();
         }
         if plan.built {
-            let (cell, part) = lots::block(seed, lot, plan.grid, plan.style, plan.intensity);
+            let theme = &self.theme;
+            let (cell, part) =
+                lots::block(seed, lot, theme.spec(plan.grid).layout, plan.style, theme.spec(plan.style), plan.intensity);
             return Texel { cell, building: part.map(|part| (lot.bx, lot.by, part)), field: None };
         }
         self.countryside(lot, uv, p, land)
@@ -650,15 +692,16 @@ impl Ctx {
         let size = ((u1 - u0) * lot.w as f32, (v1 - v0) * lot.h as f32);
         // Tracks along some edges of the large squares.
         let [sx, sy] = field.square;
-        let track_u = u0 == sx as f32 * SQUARE && hash01(seed ^ 0x7AC, sx, sy) < 0.45;
-        let track_v = v0 == sy as f32 * SQUARE && hash01(seed ^ 0x7AD, sx, sy) < 0.45;
+        let farmland = self.theme.land.farmland;
+        let track_u = farmland && u0 == sx as f32 * SQUARE && hash01(seed ^ 0x7AC, sx, sy) < 0.45;
+        let track_v = farmland && v0 == sy as f32 * SQUARE && hash01(seed ^ 0x7AD, sx, sy) < 0.45;
         let mut shape = FieldShape { rect: field.rect, flags: 0, period: 0.0 };
         shape.flags |= if track_u { FieldShape::TRACK_U } else { 0 } | if track_v { FieldShape::TRACK_V } else { 0 };
         let wild = self.wild(p);
         let woods = land.woods.get(&field.id).copied().unwrap_or(wild);
         // Woods take whole fields: their edges are field edges.
         let wooded = woods > 0.66 || roll(2) < 0.03 + 0.08 * field.remote;
-        let hedged = !wooded && roll(1) < 0.8 - 0.35 * field.remote;
+        let hedged = farmland && !wooded && roll(1) < 0.8 - 0.35 * field.remote;
         if hedged {
             shape.flags |= FieldShape::HEDGE;
         }
@@ -670,7 +713,7 @@ impl Ctx {
         // The field's plain ground here, and what the texel shows.
         let plain = if wooded {
             tree
-        } else if roll(4) < pasture {
+        } else if !farmland || roll(4) < pasture {
             Cell::Meadow((hash(seed, x, y) % 3) as u8)
         } else {
             // Furrows run along the field; market gardens are finer.
@@ -679,7 +722,8 @@ impl Ctx {
             shape.flags |= FieldShape::FURROWS | if size.0 >= size.1 { FieldShape::FURROWS_ALONG_U } else { 0 };
             Cell::Field { crop: (roll(5) * 4.0) as u8 % 4, stripe: false }
         };
-        let farm = !wooded && field.remote > 0.2 && size.0 >= 18.0 && size.1 >= 14.0 && roll(6) < 0.2;
+        let farm_style = self.theme.land.farmstead.as_ref().and_then(|farm| self.theme.style_named(&farm.style));
+        let farm = farmland && farm_style.is_some() && !wooded && field.remote > 0.2 && size.0 >= 18.0 && size.1 >= 14.0 && roll(6) < 0.2;
         if farm {
             shape.flags |= FieldShape::FARM;
         }
@@ -693,7 +737,9 @@ impl Ctx {
         if hedged && (du < 1.0 || dv < 1.0) {
             return drawn(if hash01(seed ^ 53, x, y) < 0.12 { tree } else { Cell::Hedge });
         }
-        if farm && let Some((cell, building)) = farmstead(seed, field.id, du, dv) {
+        if let Some(style) = farm_style.filter(|_| farm)
+            && let Some((cell, building)) = farmstead(seed, field.id, style, du, dv)
+        {
             return Texel { cell, building, field: Some((field.id, plain, shape)) };
         }
         match plain {
@@ -709,7 +755,7 @@ impl Ctx {
 
 /// A farmhouse, a barn and a shed around a yard, in the corner of field
 /// `id`. `du`, `dv` are texels from the field's top-left corner.
-fn farmstead(seed: u64, id: u64, du: f32, dv: f32) -> Option<(Cell, Option<(i64, i64, u8)>)> {
+fn farmstead(seed: u64, id: u64, style: Style, du: f32, dv: f32) -> Option<(Cell, Option<(i64, i64, u8)>)> {
     let (du, dv) = (du as i64, dv as i64);
     if !(2..15).contains(&du) || !(2..12).contains(&dv) {
         return None;
@@ -725,7 +771,7 @@ fn farmstead(seed: u64, id: u64, du: f32, dv: f32) -> Option<(Cell, Option<(i64,
             } else {
                 crate::cell::Shade::Flat
             };
-            let roof = Cell::Roof { style: Style::Village, shade, tone: (tone + part) % 4, level: 4 };
+            let roof = Cell::Roof { style, shade, tone: (tone + part) % 4, level: 4 };
             return Some((roof, Some((id as i64, FARM, part))));
         }
     }

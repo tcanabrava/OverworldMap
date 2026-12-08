@@ -1,17 +1,11 @@
 //! CityGen-style instance-conditioned height synthesis over the semantic field.
-use crate::{Cell, Style, Terrain};
+use crate::theme::StyleSpec;
+use crate::{Cell, Terrain};
 
 /// Wall height of one building, from its style, its roof level and a
 /// variation in 0..1.
-pub(crate) fn instance_height(style: Style, level: u8, variation: f32) -> f32 {
-    let (base, range) = match style {
-        Style::Towers => (30.0, 90.0),
-        Style::Urban => (12.0, 18.0),
-        Style::OldTown => (9.0, 12.0),
-        Style::Campus => (9.0, 9.0),
-        Style::Ruin => (3.0, 6.0),
-        _ => (4.0, 5.0),
-    };
+pub(crate) fn instance_height(spec: &StyleSpec, level: u8, variation: f32) -> f32 {
+    let [base, range] = spec.height;
     // Buildings shrink smoothly from the district core to its edge,
     // so neighbouring styles meet at similar heights.
     let k = 0.4 + 0.6 * f32::from(level.min(Cell::MAX_LEVEL)) / f32::from(Cell::MAX_LEVEL);
@@ -36,7 +30,7 @@ impl Terrain {
                 (start % self.width) as i64,
                 (start / self.width) as i64,
             );
-            let height = instance_height(style, level, variation);
+            let height = instance_height(self.theme.spec(style), level, variation);
             let mut stack = vec![start];
             seen[start] = true;
             while let Some(i) = stack.pop() {
@@ -68,12 +62,12 @@ impl Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Shade;
+    use crate::{Shade, Style};
 
     #[test]
     fn instance_height_ignores_roof_shading_and_leaves_roads_clear() {
         let roof = |shade| Cell::Roof {
-            style: Style::Urban,
+            style: Style::URBAN,
             tone: 1,
             shade,
             level: Cell::MAX_LEVEL,
@@ -83,6 +77,7 @@ mod tests {
             texel: 3.0,
             width: 3,
             height: 2,
+            theme: crate::theme::builtin().clone(),
             cells: vec![
                 roof(Shade::Light),
                 roof(Shade::Flat),
@@ -109,15 +104,16 @@ mod tests {
             texel: 3.0,
             width: 2,
             height: 1,
+            theme: crate::theme::builtin().clone(),
             cells: vec![
                 Cell::Roof {
-                    style: Style::Towers,
+                    style: Style::TOWERS,
                     tone: 0,
                     shade: Shade::Flat,
                     level: Cell::MAX_LEVEL,
                 },
                 Cell::Roof {
-                    style: Style::Suburb,
+                    style: Style::SUBURB,
                     tone: 0,
                     shade: Shade::Flat,
                     level: Cell::MAX_LEVEL,
@@ -133,12 +129,13 @@ mod tests {
 
     #[test]
     fn buildings_shrink_towards_the_district_edge() {
-        let tower = |level| Cell::Roof { style: Style::Towers, tone: 0, shade: Shade::Flat, level };
+        let tower = |level| Cell::Roof { style: Style::TOWERS, tone: 0, shade: Shade::Flat, level };
         let terrain = Terrain {
             origin: [0.0; 2],
             texel: 3.0,
             width: 3,
             height: 1,
+            theme: crate::theme::builtin().clone(),
             cells: vec![tower(Cell::MAX_LEVEL), Cell::Street, tower(0)],
         };
         let (mut core, mut edge) = (0.0, 0.0);
