@@ -3,7 +3,8 @@
 A 3D city map for [Bevy](https://bevyengine.org) 0.20. It draws a city baked
 by `tmz_terrain`, with a strategy-game camera, seasonal lighting, lit windows
 at night, place markers, collision-free labels, fog of war, animated route
-highlights and a piece that hops along the streets.
+highlights and a piece that hops along the streets. Pieces can be the
+built-in pawns, flags and signs, or your own pictures and glTF models.
 
 The view never makes game decisions. Your game describes the places and
 routes and reads back clicks.

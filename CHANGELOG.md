@@ -22,6 +22,14 @@ but only a fresh bake gets the new look, and 0.1 can't read 0.2 bakes.
 - The example takes `--theme medieval|mars|future|crystal|FILE` and
   `--castle NODE`.
 
+### Pieces
+
+- Your own pawn art: register pictures (camera-facing standees, optionally
+  tinted by the place's colour) or 3D models (glTF scenes) by name in
+  `MarkerArt` and use them as `MarkerPiece::Custom`. They keep their size on
+  screen, travel, stand as companions and take clicks like the built-in
+  pieces.
+
 ### Towns
 
 - Districts blend along a density gradient instead of ending at a hard
@@ -65,6 +73,8 @@ but only a fresh bake gets the new look, and 0.1 can't read 0.2 bakes.
 - `baked::BakedCity::fields` and `baked::BakedFields` hold the field layout;
   `baked::WINDOW_PALETTE` marks window panes in building meshes.
 - Baked format `HTCITY10`. `load_city` still reads `HTCITY07` to `HTCITY09`.
+- `MarkerAssets::spawn` takes the `MarkerArt`. `piece_hit_rect` is
+  `marker_hit_rect` for a given piece.
 - `LabelObstacles::viewport` can stay empty: labels then use the whole camera
   viewport.
 - Procedural bakes place every map node: `CityView::places` (and

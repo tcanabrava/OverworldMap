@@ -88,12 +88,17 @@ of the future, or crystal spires from a few lines of Rust.
 ```sh
 cargo run --release -p tmz_map_view --example riverside -- --theme medieval --castle old_33
 cargo run --release -p tmz_map_view --example riverside -- --theme crystal
+cargo run --release -p tmz_map_view --example riverside -- --pieces
 ```
 
 A theme is JSON: building styles (layout, heights, roofs, walls, windows)
 and land (ground colours, fields, trees, water). Code-built styles and
 landmarks for your own models cover the rest. See
 [section 11 of the guide](docs/guide.md#11-themes-your-own-buildings-and-land).
+
+Pawns can be your own too: register pictures or glTF models by name in
+`MarkerArt` and use them as `MarkerPiece::Custom`
+([section 6](docs/guide.md#6-place-markers-and-labels)).
 
 ## Gallery
 

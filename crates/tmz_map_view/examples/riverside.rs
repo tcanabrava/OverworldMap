@@ -7,6 +7,7 @@
 //! cargo run --release -p tmz_map_view --example riverside -- --overview --screenshot city.png
 //! cargo run --release -p tmz_map_view --example riverside -- path/to/city.json
 //! cargo run --release -p tmz_map_view --example riverside -- --theme medieval --castle old_33
+//! cargo run --release -p tmz_map_view --example riverside -- --pieces
 //! ```
 //!
 //! Drag or WASD to move, wheel to zoom, click a marked place to travel there.
@@ -17,6 +18,8 @@
 //! come from [`Crystals`], an architect written here, as a game would.
 //! `--castle NODE` keeps a landmark circle clear around a node and builds a
 //! castle there from Bevy shapes, the way a game places its own models.
+//! `--pieces` swaps the pawns for the game's own pictures (drawn in code
+//! here; a game loads PNGs), registered in `MarkerArt`.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -25,7 +28,7 @@ use std::sync::Arc;
 use tmz_map::{City, Map};
 use tmz_map_view::{
     CameraControl, CityCamera, LabelObstacles, MAP_HEIGHT, CitySource, CityView, Exploration, MapLighting, MapPointer, MapRole,
-    MapScene, MapViewPlugin, MapViewSystems, MarkerPiece, RouteOverlay, SceneLabel, ScenePlace,
+    MapScene, MapViewPlugin, MapViewSystems, MarkerArt, MarkerPiece, PieceArt, RouteOverlay, SceneLabel, ScenePlace,
     TravelMotion, order_travel_path,
 };
 use tmz_terrain::architect::{Architect, Builder, BuildingLot, Paint};
@@ -53,6 +56,8 @@ struct Host {
     frame: u32,
     /// Node with a castle on it (`--castle`).
     castle: Option<String>,
+    /// Draw the game's own pieces (`--pieces`).
+    pieces: bool,
 }
 
 fn main() {
@@ -63,6 +68,7 @@ fn main() {
     let mut screenshot = None;
     let mut theme = None;
     let mut castle = None;
+    let mut pieces = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -72,6 +78,7 @@ fn main() {
             "--screenshot" => screenshot = Some(args.next().expect("--screenshot FILE")),
             "--theme" => theme = Some(args.next().expect("--theme NAME|FILE")),
             "--castle" => castle = Some(args.next().expect("--castle NODE")),
+            "--pieces" => pieces = true,
             other => path = Some(other.to_owned()),
         }
     }
@@ -134,8 +141,9 @@ fn main() {
             screenshot,
             frame: 0,
             castle,
+            pieces,
         })
-        .add_systems(Startup, describe_city)
+        .add_systems(Startup, (describe_city, register_pieces))
         .add_systems(
             Update,
             (
@@ -151,6 +159,56 @@ fn main() {
             ),
         )
         .run();
+}
+
+/// The game's own pieces. A game loads pictures (`assets.load("hero.png")`)
+/// or glTF models; this example draws two pictures in code so it needs no
+/// asset files. The figure is white and tinted by each place's colour.
+fn register_pieces(host: Res<Host>, mut art: ResMut<MarkerArt>, mut images: ResMut<Assets<Image>>) {
+    if !host.pieces {
+        return;
+    }
+    let hero = images.add(picture(64, 128, |x, y| {
+        // A cloaked figure: round head, a cloak widening to the ground.
+        let head = (x - 0.5).hypot(y - 0.8) < 0.17;
+        let cloak = y < 0.66 && (x - 0.5).abs() < 0.16 + (0.66 - y) * 0.45;
+        let inside = |m: f32| (x - 0.5).hypot(y - 0.8) < 0.17 - m || (y < 0.66 - m && (x - 0.5).abs() < 0.16 + (0.66 - y) * 0.45 - m);
+        (head || cloak).then(|| if inside(0.04) { [255, 255, 255] } else { [30, 30, 40] })
+    }));
+    let banner = images.add(picture(64, 128, |x, y| {
+        // A banner on a pole.
+        let pole = (x - 0.2).abs() < 0.035;
+        let cloth = x > 0.2 && x < 0.85 && y > 0.45 && y < 0.95 - (x - 0.2) * 0.25;
+        if pole {
+            Some([60, 45, 30])
+        } else {
+            cloth.then(|| if (y - 0.72).abs() < 0.05 { [250, 220, 90] } else { [255, 255, 255] })
+        }
+    }));
+    art.add("hero", PieceArt::picture(hero, Vec2::new(24., 48.)).tinted().with_ring());
+    art.add("banner", PieceArt::picture(banner, Vec2::new(24., 48.)).tinted().without_base());
+}
+
+/// An sRGB picture from `paint(x, y)` with x right and y up in 0..1;
+/// `None` is transparent.
+fn picture(width: u32, height: u32, paint: impl Fn(f32, f32) -> Option<[u8; 3]>) -> Image {
+    let mut data = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        for column in 0..width {
+            let (x, y) = ((column as f32 + 0.5) / width as f32, 1. - (row as f32 + 0.5) / height as f32);
+            data.extend(match paint(x, y) {
+                Some([r, g, b]) => [r, g, b, 255],
+                None => [0, 0, 0, 0],
+            });
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d { width, height, depth_or_array_layers: 1 },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        default(),
+    )
 }
 
 /// Crystal spires instead of houses: a cluster of hexagonal shards per lot,
@@ -308,6 +366,7 @@ fn frame_city(
 /// 3. Describe the places worth marking. Rebuilt when the player moves.
 fn describe_places(
     host: Res<Host>,
+    art: Res<MarkerArt>,
     mut scene: ResMut<MapScene>,
     mut overlay: ResMut<RouteOverlay>,
     mut travel: ResMut<TravelMotion>,
@@ -325,6 +384,7 @@ fn describe_places(
         role,
         offset: 10.,
     };
+    let custom = |name: &str| art.get(name).map(MarkerPiece::Custom);
     let mut places = Vec::new();
     for node in &host.map.nodes {
         let Some(&position) = host.positions.get(&node.id) else { continue };
@@ -334,6 +394,10 @@ fn describe_places(
             (MapRole::Goal, MarkerPiece::Flag, Color::srgb(0.95, 0.75, 0.2))
         } else {
             match node.kind.as_str() {
+                "hub" if host.pieces => (MapRole::Landmark, custom("banner").unwrap(), Color::srgb(0.2, 0.5, 0.9)),
+                "university" | "bridge" if host.pieces => {
+                    (MapRole::Landmark, custom("banner").unwrap(), Color::srgb(0.6, 0.3, 0.8))
+                }
                 "hub" => (MapRole::Landmark, MarkerPiece::Sign("T"), Color::srgb(0.2, 0.5, 0.9)),
                 "university" => (MapRole::Landmark, MarkerPiece::Sign("U"), Color::srgb(0.6, 0.3, 0.8)),
                 "bridge" => (MapRole::Landmark, MarkerPiece::Sign("★"), Color::srgb(0.3, 0.7, 0.5)),
@@ -357,7 +421,7 @@ fn describe_places(
         id: host.player.clone(),
         position: player,
         role: MapRole::Player,
-        piece: MarkerPiece::Player,
+        piece: if host.pieces { custom("hero").unwrap() } else { MarkerPiece::Player },
         fill: Color::srgb(0.9, 0.25, 0.25),
         accent: Color::WHITE,
         travels: true,

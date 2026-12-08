@@ -154,6 +154,7 @@ impl Plugin for MapViewPlugin {
             .init_resource::<FogView>()
             .init_resource::<MapEntityCache>()
             .init_resource::<MarkerSymbols>()
+            .init_resource::<MarkerArt>()
             .init_resource::<MapScene>()
             .init_resource::<MapPointer>()
             .init_resource::<RouteOverlay>()
@@ -190,7 +191,7 @@ impl Plugin for MapViewPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (position_moving_player, size_markers)
+                (position_moving_player, size_markers, face_camera)
                     .chain()
                     .in_set(Markers)
                     .after(bevy::camera::CameraUpdateSystems)

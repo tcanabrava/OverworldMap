@@ -6,8 +6,8 @@
 //! out on screen around whatever the host lists in [`LabelObstacles`].
 
 use crate::{
-    CameraControl, CityCamera, LabelCandidate, MapMarker, MapRole, MarkerAssets, MarkerPiece,
-    MovingPlayerMarker, TravelMotion, marker_hit_rect, place_labels,
+    CameraControl, CityCamera, LabelCandidate, MapMarker, MapRole, MarkerArt, MarkerAssets,
+    MarkerPiece, MovingPlayerMarker, TravelMotion, piece_hit_rect, place_labels,
 };
 use bevy::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,11 +60,12 @@ impl MapScene {
             .iter()
             .filter(|place| place.role.marker_visible(zoom))
             .filter_map(|place| {
-                let rect = marker_hit_rect(
+                let rect = piece_hit_rect(
                     camera,
                     tf,
                     place.position,
                     place.role,
+                    place.piece,
                     place.companion.is_some(),
                 )?;
                 rect.contains(p)
@@ -108,6 +109,7 @@ pub fn sync_map_scene(
     mut commands: Commands,
     scene: Res<MapScene>,
     assets: Option<ResMut<MarkerAssets>>,
+    art: Res<MarkerArt>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     roots: Query<Entity, With<MapRoot>>,
     mut cache: ResMut<MapEntityCache>,
@@ -115,10 +117,16 @@ pub fn sync_map_scene(
     let Some(mut assets) = assets else {
         return;
     };
-    if cache.revision == Some(scene.revision) {
+    if cache.revision == Some(scene.revision) && !art.is_changed() {
         return;
     }
     cache.revision = Some(scene.revision);
+    if art.is_changed() {
+        // Art may have changed under an unchanged description: respawn.
+        for (signature, _) in cache.nodes.values_mut() {
+            signature.clear();
+        }
+    }
     if cache.key.as_ref() != Some(&scene.key) {
         for r in &roots {
             commands.entity(r).despawn();
@@ -192,6 +200,7 @@ pub fn sync_map_scene(
                     assets.spawn(
                         marker,
                         &mut materials,
+                        &art,
                         place.piece,
                         place.fill,
                         place.accent,
@@ -209,6 +218,7 @@ pub fn sync_map_scene(
                         assets.spawn(
                             marker,
                             &mut materials,
+                            &art,
                             piece,
                             color,
                             Color::srgb(0.95, 0.95, 0.95),

@@ -331,11 +331,46 @@ let positions: BTreeMap<String, Vec3> = city
 For cities baked on real geography, `places` holds that geography's named
 points of interest instead; convert your nodes with `world(node.pos)`.
 
+The height is yours to choose: every `ScenePlace::position` and every point
+given to `TravelMotion` is a full `Vec3`. Keep `CameraControl::ground_height`
+at the height pieces stand on, since clicks, the camera and the fog use that
+plane. Pieces below the rooftops can be hidden by buildings.
+
 **Pieces.** `MarkerPiece` has `Player` (a pawn with a pulsing ring),
 `SpikedPawn`, `DiamondPawn`, `HattedPawn`, `Flag`, `House`, and `Sign(symbol)`.
 A sign shows one of the symbols in `MarkerSymbols`. The defaults are
 `? ⌂ U € F B T • ★ !`. Insert your own `MarkerSymbols` resource before the
 plugin starts to change them.
+
+**Your own pieces.** Register pictures or 3D models by name in the
+`MarkerArt` resource, as many as your game needs, and use the `CustomPiece`
+it returns as `MarkerPiece::Custom(piece)`:
+
+```rust
+fn register_pieces(mut art: ResMut<MarkerArt>, assets: Res<AssetServer>) {
+    // A picture standee, 24 x 44 piece units, turned to the camera.
+    art.add("knight", PieceArt::picture(assets.load("pieces/knight.png"), Vec2::new(24., 44.)).with_ring());
+    // One white figure, coloured by each place's `fill`.
+    art.add("soldier", PieceArt::picture(assets.load("pieces/soldier.png"), Vec2::new(20., 40.)).tinted());
+    // A glTF model; glTF is y-up, the map is z-up.
+    art.add("rover", PieceArt::model(
+        assets.load(GltfAssetLabel::Scene(0).from_asset("pieces/rover.glb")),
+        Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            .with_scale(Vec3::splat(20.)),
+        18., // how tall it ends up, for clicks
+    ));
+}
+
+// For a place:
+ScenePlace { piece: MarkerPiece::Custom(art.get("knight").unwrap()), /* ... */ }
+```
+
+Piece units are the built-in pawns' units: a pawn is about 16 wide and 44
+tall, and pieces keep that size on screen at every zoom. Pictures stand on
+the round base in the place's `accent` colour (`without_base()` drops it);
+`with_ring()` adds the player's pulsing ring. Clicks cover the whole picture
+or the model's `height`. Registering a name again replaces its art, and the
+places using it are redrawn. A piece whose art is missing shows as a `?` sign.
 
 **Roles.** `MapRole` decides marker size, label priority, and the zoom level
 at which a label appears. `Player`, `Goal` and `Threat` always win over
@@ -667,8 +702,9 @@ loads, spawn the model at the node's baked place:
 if let Some(place) = city.places.iter().find(|p| p.id == "keep") {
     let [x, y, z] = place.position;
     commands.spawn((
-        SceneRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("castle.glb"))),
-        Transform::from_xyz(x, y, z - 2.0),
+        WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset("castle.glb"))),
+        // glTF is y-up, the map is z-up.
+        Transform::from_xyz(x, y, z - 2.0).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
     ));
 }
 ```
