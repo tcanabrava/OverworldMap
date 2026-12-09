@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Broken world
+
+- `Restoration` draws the whole city as a broken world (desaturated,
+  tinted, flickering blocks, dead lit windows) except inside the host's
+  `RepairedArea`s. New areas grow out from their centre at
+  `BrokenStyle::growth`; removed ones shrink away; `settle` skips growth
+  after loading a game. A glowing seam marks the organic frontier.
+- Geometry never changes: ground, water, roads, buildings, trees and lit
+  windows read one 256 x 256 repair mask on the GPU. Roads, buildings, trees
+  and windows now use `SurfaceMaterial` (the standard material plus the
+  mask).
+- The game's own meshes join in with `SurfaceMaterial` and
+  `RepairMask::extension`, or, for their own shaders, `BreaksWithWorld`,
+  `RestorationMaterialPlugin` and the shader function
+  `tmz_map_view::renderer::restoration::break_surface`.
+- The example shows it with `--broken`: each place the piece reaches is
+  repaired.
+
 ## 0.2.0
 
 A new procedural city generator. Re-bake your cities: 0.2 reads 0.1 bakes,

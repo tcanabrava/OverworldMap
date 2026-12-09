@@ -5,6 +5,7 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::renderer::restoration::break_surface;
 
 struct Terrain { detail: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> terrain: Terrain;
@@ -307,8 +308,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.N = normalize(pbr.N - vec3<f32>(slope, 0.0));
     let tint = mix(vec3<f32>(1.0), here.yzw, terrain.detail.x);
     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb * tint, 1.0);
+    let broken = break_surface(&pbr, in.world_position.xyz);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    out.color = vec4<f32>(out.color.rgb + broken.glow, out.color.a);
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }

@@ -19,6 +19,7 @@ use bevy::{
     render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
     shader::ShaderRef,
 };
+use super::restoration::{BreaksWithWorld, RestorationExtension, RestorationUniform};
 use tmz_terrain::{Season, baked::{BakedFields, SceneColors}};
 
 /// Field table entries per row of its texture.
@@ -51,6 +52,12 @@ pub struct TerrainExtension {
     /// the farmyard colour.
     #[uniform(106)]
     pub field_colors: [Vec4; 4],
+    /// The broken world (see [`crate::Restoration`]).
+    #[uniform(110)]
+    pub restoration: RestorationUniform,
+    #[texture(111)]
+    #[sampler(112)]
+    pub repair_mask: Handle<Image>,
 }
 
 /// GPU images for a city's fields, or 1 x 1 stand-ins without any.
@@ -100,6 +107,15 @@ impl FieldImages {
     }
 }
 
+impl BreaksWithWorld for TerrainExtension {
+    fn restoration(&self) -> RestorationUniform {
+        self.restoration
+    }
+    fn set_restoration(&mut self, uniform: RestorationUniform) {
+        self.restoration = uniform;
+    }
+}
+
 impl MaterialExtension for TerrainExtension {
     fn fragment_shader() -> ShaderRef {
         bevy::asset::AssetPath::from_path_buf(bevy::asset::embedded_path!("terrain.wesl"))
@@ -132,6 +148,7 @@ pub fn material(
     texel: f32,
     colors: &SceneColors,
     season: Season,
+    restoration: RestorationExtension,
 ) -> TerrainMaterial {
     let snow = if season == Season::Winter { 1.0 } else { 0.0 };
     let linear = |[r, g, b, _]: [f32; 4], w: f32| Vec4::new(r, g, b, w);
@@ -154,6 +171,8 @@ pub fn material(
                 Vec4::new(fields.step, 0.0, 0.0, 0.0),
                 linear(colors.yard, 0.0),
             ],
+            restoration: restoration.restoration,
+            repair_mask: restoration.repair_mask,
         },
     }
 }

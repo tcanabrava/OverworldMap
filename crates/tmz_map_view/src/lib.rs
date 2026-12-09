@@ -93,7 +93,11 @@ pub use lighting::*;
 pub use markers::*;
 pub use minimap::*;
 pub use pointer::*;
-pub use renderer::{BuildingClearance, city, lighting, terrain, water};
+pub use renderer::{BuildingClearance, city, lighting, restoration, terrain, water};
+pub use renderer::{
+    BreaksWithWorld, BrokenStyle, REPAIR_MASK_SIZE, RepairMask, RepairedArea, Restoration,
+    RestorationExtension, RestorationMaterialPlugin, RestorationUniform, SurfaceMaterial,
+};
 pub use route_overlay::*;
 pub use scene::*;
 pub use travel::*;
@@ -144,8 +148,8 @@ impl Plugin for MapViewPlugin {
     fn build(&self, app: &mut App) {
         use MapViewSystems::*;
         use renderer::{
-            animate_route_buildings, apply_lighting, fit_shadows_to_zoom, prepare_windows,
-            setup_sun, update_city, update_window_visibility,
+            RepairMask, animate_route_buildings, apply_lighting, fit_shadows_to_zoom,
+            prepare_windows, setup_sun, update_city, update_restoration, update_window_visibility,
         };
         renderer::register_materials(app);
         app.init_resource::<CameraControl>()
@@ -162,6 +166,8 @@ impl Plugin for MapViewPlugin {
             .init_resource::<TravelMotion>()
             .init_resource::<Weather>()
             .init_resource::<MapLighting>()
+            .init_resource::<Restoration>()
+            .init_resource::<RepairMask>()
             .add_systems(Startup, (setup_city_camera, setup_sun, setup_markers))
             .configure_sets(
                 Update,
@@ -181,6 +187,7 @@ impl Plugin for MapViewPlugin {
                         draw_route_overlay,
                         draw_weather,
                         apply_lighting,
+                        update_restoration.after(LoadCity),
                         (prepare_windows, update_window_visibility)
                             .chain()
                             .after(LoadCity),

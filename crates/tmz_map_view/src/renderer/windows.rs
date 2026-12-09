@@ -1,5 +1,6 @@
 //! Warm facade lights, batched with the buildings that carry them.
 use super::building_fade::RouteBuildings;
+use super::restoration::{RepairMask, SurfaceMaterial};
 use super::{CityTerrain, MapLighting};
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
@@ -20,8 +21,9 @@ pub(crate) fn prepare(
     lighting: Res<MapLighting>,
     batches: Query<(Entity, &RouteBuildings), Without<WindowsPrepared>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut material: Local<Option<Handle<StandardMaterial>>>,
+    mut materials: ResMut<Assets<SurfaceMaterial>>,
+    mask: Res<RepairMask>,
+    mut material: Local<Option<Handle<SurfaceMaterial>>>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     if !lighting.city_lights || batches.is_empty() {
@@ -33,10 +35,13 @@ pub(crate) fn prepare(
         commands.entity(entity).insert(WindowsPrepared);
         if let Some(mesh) = mesh(&batch.baked) {
             let material = material.get_or_insert_with(|| {
-                materials.add(StandardMaterial {
-                    unlit: true,
-                    base_color: Color::srgb(1., 0.75, 0.35),
-                    ..default()
+                materials.add(SurfaceMaterial {
+                    base: StandardMaterial {
+                        unlit: true,
+                        base_color: Color::srgb(1., 0.75, 0.35),
+                        ..default()
+                    },
+                    extension: mask.extension(),
                 })
             });
             commands.spawn((
@@ -196,7 +201,9 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<MapLighting>()
             .init_resource::<Assets<Mesh>>()
-            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Assets<SurfaceMaterial>>()
+            .init_resource::<RepairMask>()
             .add_message::<RequestRedraw>()
             .add_systems(Update, (prepare, update_visibility).chain());
         let world = app.world_mut();

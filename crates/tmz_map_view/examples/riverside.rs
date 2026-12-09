@@ -8,6 +8,7 @@
 //! cargo run --release -p tmz_map_view --example riverside -- path/to/city.json
 //! cargo run --release -p tmz_map_view --example riverside -- --theme medieval --castle old_33
 //! cargo run --release -p tmz_map_view --example riverside -- --pieces
+//! cargo run --release -p tmz_map_view --example riverside -- --broken
 //! ```
 //!
 //! Drag or WASD to move, wheel to zoom, click a marked place to travel there.
@@ -20,6 +21,8 @@
 //! castle there from Bevy shapes, the way a game places its own models.
 //! `--pieces` swaps the pawns for the game's own pictures (drawn in code
 //! here; a game loads PNGs), registered in `MarkerArt`.
+//! `--broken` draws the broken world (`Restoration`); every place the piece
+//! reaches is repaired, growing out from where it stands.
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -28,8 +31,8 @@ use std::sync::Arc;
 use tmz_map::{City, Map};
 use tmz_map_view::{
     CameraControl, CityCamera, LabelObstacles, MAP_HEIGHT, CitySource, CityView, Exploration, MapLighting, MapPointer, MapRole,
-    MapScene, MapViewPlugin, MapViewSystems, MarkerArt, MarkerPiece, PieceArt, RouteOverlay, SceneLabel, ScenePlace,
-    TravelMotion, order_travel_path,
+    MapScene, MapViewPlugin, MapViewSystems, MarkerArt, MarkerPiece, PieceArt, Restoration, RouteOverlay, SceneLabel,
+    ScenePlace, TravelMotion, order_travel_path,
 };
 use tmz_terrain::architect::{Architect, Builder, BuildingLot, Paint};
 use tmz_terrain::theme::{Rgb, Theme};
@@ -69,6 +72,7 @@ fn main() {
     let mut theme = None;
     let mut castle = None;
     let mut pieces = false;
+    let mut broken = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -79,6 +83,7 @@ fn main() {
             "--theme" => theme = Some(args.next().expect("--theme NAME|FILE")),
             "--castle" => castle = Some(args.next().expect("--castle NODE")),
             "--pieces" => pieces = true,
+            "--broken" => broken = true,
             other => path = Some(other.to_owned()),
         }
     }
@@ -129,6 +134,7 @@ fn main() {
         }))
         .add_plugins(MapViewPlugin)
         .insert_resource(lighting)
+        .insert_resource(Restoration { enabled: broken, ..default() })
         .insert_resource(Host {
             map,
             bytes,
@@ -153,6 +159,7 @@ fn main() {
                     .before(MapViewSystems::DriveCamera),
                 click_to_travel.after(MapViewSystems::Pointer).before(MapViewSystems::Scene),
                 advance_travel,
+                repair_where_you_stand.after(MapViewSystems::Scene),
                 build_castle.after(MapViewSystems::LoadCity),
                 label_space.before(MapViewSystems::Labels),
                 timed_screenshot,
@@ -461,6 +468,16 @@ fn click_to_travel(
     travel.start(order_travel_path(from, to, walking_groups(&host, &host.player, &id)));
     // The next goal is wherever we were.
     host.goal = std::mem::replace(&mut host.player, id);
+}
+
+/// `--broken`: the place the piece stands on becomes the real world again.
+fn repair_where_you_stand(host: Res<Host>, travel: Res<TravelMotion>, mut restoration: ResMut<Restoration>) {
+    if !restoration.enabled || travel.busy() || restoration.areas.iter().any(|a| a.id == host.player) {
+        return;
+    }
+    if let Some(at) = host.positions.get(&host.player) {
+        restoration.repair(host.player.clone(), at.truncate(), 220.);
+    }
 }
 
 /// 5. Labels stay inside the viewport and clear of the host's own UI.

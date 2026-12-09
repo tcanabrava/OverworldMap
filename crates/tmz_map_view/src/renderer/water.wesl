@@ -4,6 +4,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::globals,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import package::renderer::restoration::break_surface;
 struct Water { waves: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> water: Water;
 struct WaterColors { deep: vec4<f32>, shallow: vec4<f32> }
@@ -22,8 +23,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Small moving highlights, broad enough to survive distant map views.
     let glint=pow(max(0.0,sin(a)*sin(b)),12.0)*0.08;
     pbr.material.base_color = vec4<f32>(pbr.material.base_color.rgb+vec3<f32>(glint),1.0);
+    let broken = break_surface(&pbr, in.world_position.xyz);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr);
+    out.color = vec4<f32>(out.color.rgb + broken.glow, out.color.a);
     out.color = main_pass_post_lighting_processing(pbr,out.color);
     return out;
 }

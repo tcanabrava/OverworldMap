@@ -2,6 +2,7 @@
 //! buildings in a season's colours. The host only says which city.
 use super::building_fade::{FadedBuildings, RouteBuildings, city_mesh, empty_city_mesh};
 use super::terrain::{FieldImages, TerrainMaterial, material as terrain_material, surface_image};
+use super::restoration::{RepairMask, SurfaceMaterial};
 use super::{forest, water};
 use crate::{MapBounds, world};
 use bevy::asset::RenderAssetUsages;
@@ -41,7 +42,7 @@ pub struct CityView {
     pub minimap: Arc<Vec<[u8; 4]>>,
     pub places: Arc<Vec<BakedPlace>>,
     meshes: Vec<Handle<Mesh>>,
-    materials: Vec<Handle<StandardMaterial>>,
+    materials: Vec<Handle<SurfaceMaterial>>,
     terrain_material: Option<Handle<TerrainMaterial>>,
     image: Option<Handle<Image>>,
     surface: Option<Handle<Image>>,
@@ -74,7 +75,8 @@ impl CityBatchVisibility<'_, '_> {
 /// The material stores a city is drawn with.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct CityMaterials<'w, 's> {
-    standard: ResMut<'w, Assets<StandardMaterial>>,
+    surface: ResMut<'w, Assets<SurfaceMaterial>>,
+    mask: Res<'w, RepairMask>,
     terrain: ResMut<'w, Assets<TerrainMaterial>>,
     water: ResMut<'w, Assets<water::WaterMaterial>>,
     water_handle: Local<'s, Option<Handle<water::WaterMaterial>>>,
@@ -103,7 +105,7 @@ pub fn update_city(
         meshes.remove(handle.id());
     }
     for handle in view.materials.drain(..) {
-        materials.standard.remove(handle.id());
+        materials.surface.remove(handle.id());
     }
     if let Some(handle) = view.terrain_material.take() {
         materials.terrain.remove(handle.id());
@@ -157,7 +159,15 @@ pub fn update_city(
     let ground_material =
         materials
             .terrain
-            .add(terrain_material(image.clone(), surface.clone(), fields, texel, &city.colors, season));
+            .add(terrain_material(
+                image.clone(),
+                surface.clone(),
+                fields,
+                texel,
+                &city.colors,
+                season,
+                materials.mask.extension(),
+            ));
     let mut handles = Vec::new();
     for tile in ground_tiles(city.ground_mesh) {
         let mut ground = Mesh::new(
@@ -179,15 +189,21 @@ pub fn update_city(
         ));
         handles.push(handle);
     }
-    let building_material = materials.standard.add(StandardMaterial {
-        perceptual_roughness: 0.9,
-        ..default()
+    let building_material = materials.surface.add(SurfaceMaterial {
+        base: StandardMaterial {
+            perceptual_roughness: 0.9,
+            ..default()
+        },
+        extension: materials.mask.extension(),
     });
-    let faded_material = materials.standard.add(StandardMaterial {
-        base_color: Color::WHITE,
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.9,
-        ..default()
+    let faded_material = materials.surface.add(SurfaceMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.9,
+            ..default()
+        },
+        extension: materials.mask.extension(),
     });
     if !city.water.positions.is_empty() {
         let mut water = Mesh::new(
@@ -200,10 +216,11 @@ pub fn update_city(
         let CityMaterials {
             water,
             water_handle,
+            mask,
             ..
         } = &mut materials;
         let material = water_handle
-            .get_or_insert_with(|| water.add(water::material(city.colors.water)))
+            .get_or_insert_with(|| water.add(water::material(city.colors.water, mask.extension())))
             .clone();
         if let Some(mut existing) = water.get_mut(&material) {
             existing.extension.colors = city.colors.water.map(Vec4::from);
@@ -226,10 +243,13 @@ pub fn update_city(
             // the material and move the baked buffers directly into the mesh.
             let material = road_material.get_or_insert_with(|| {
                 let [r, g, b, a] = palette[ROAD as usize];
-                materials.standard.add(StandardMaterial {
-                    base_color: Color::linear_rgba(r, g, b, a),
-                    perceptual_roughness: 0.9,
-                    ..default()
+                materials.surface.add(SurfaceMaterial {
+                    base: StandardMaterial {
+                        base_color: Color::linear_rgba(r, g, b, a),
+                        perceptual_roughness: 0.9,
+                        ..default()
+                    },
+                    extension: materials.mask.extension(),
                 })
             });
             let mut mesh = Mesh::new(
