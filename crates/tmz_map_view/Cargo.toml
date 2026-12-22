@@ -11,7 +11,7 @@ keywords = ["bevy", "map", "gamedev", "city", "3d"]
 categories = ["game-development", "rendering"]
 
 [dependencies]
-ab_glyph = "0.2.32"
+ab_glyph = "0.2.33"
 tmz_map.workspace = true
 tmz_terrain = { workspace = true, features = ["fast-decode"] }
 serde.workspace = true
