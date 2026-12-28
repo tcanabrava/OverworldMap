@@ -15,8 +15,8 @@ categories = ["game-development", "graphics"]
 fast-decode = ["flate2/zlib-rs"]
 
 [dependencies]
-earcut = "0.4.12"
-flate2 = "1.1"
+earcut = "0.4.13"
+flate2 = "1.2"
 tmz_map.workspace = true
 serde.workspace = true
 serde_json.workspace = true
